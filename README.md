@@ -2,39 +2,91 @@
 
 **Frugal, multi-backend AI video production. Cloud-first, local-fallback, credit-safe.**
 
-VideoFactory turns a declarative YAML pipeline into a finished 1080p video with consistent characters, native 48 kHz dialogue/SFX, music, and post-production assembly. It routes every step to the best free or web-quota provider first and falls back automatically to local ComfyUI, while tracking every submission in a crash-safe SQLite ledger so a timeout or crash never double-charges you.
+VideoFactory turns a declarative YAML pipeline into a finished 1080p video with consistent characters, native 48 kHz speech/SFX, and FFmpeg assembly.
 
+[![CI](https://github.com/koala-penguin/VideoFactory/actions/workflows/ci.yml/badge.svg)](https://github.com/koala-penguin/VideoFactory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+![Status: Alpha v0.1.0](https://img.shields.io/badge/status-alpha%20v0.1.0-orange)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
-![Version](https://img.shields.io/badge/version-v0.1.0-orange)
 ![Telemetry: Zero](https://img.shields.io/badge/telemetry-zero-brightgreen)
 
-**One pipeline, three interfaces:** the `vf` CLI, a unified MCP server (`vf mcp`), and a local FastAPI dashboard (`vf studio`).
+- **Crash mid-render?** Resume cleanly without double-charging credits.
+- **Hit a quota or policy block?** Automatically falls back across cloud providers and down to local ComfyUI.
+- **Keep characters consistent?** Enforces a text-free multi-angle character sheet before any motion shot.
+
+**One pipeline, three interfaces:** `vf` CLI · `vf mcp` (MCP server) · `vf studio` (local FastAPI UI).
+
+---
+
+## Visual Showcase
+
+![VideoFactory Character Consistency Showcase](docs/media/eclipse_zero_showcase.jpg)
+
+> **100% fictional AI character demo** · Generated via `vf` pipeline · **`24.15s`** · **`1920×1080` H.264 30fps** · **`48 kHz` stereo native speech/SFX** · **`0` image credits + `72` video credits across 3 cuts** · **[▶ Download full 1080p demo MP4 in `v0.1.0` Release](https://github.com/koala-penguin/VideoFactory/releases/tag/v0.1.0)**
+
+Here is the core 20-line YAML pattern behind character-consistent multi-cut pipelines:
+
+```yaml
+name: character_video_template
+routing_mode: cloud_first
+
+steps:
+  - name: hero_profile_sheet        # Step 1: 0-video-credit multi-angle character sheet
+    type: character.profile
+    backend: auto
+    prompt: "Original fictional character: young warrior maiden in emerald silk gown"
+    params: { aspect: "16:9" }
+
+  - name: hero_action_clip          # Step 2: Animate with profile sheet ref + native voice
+    type: video.generate
+    has_character: true
+    inputs: { refs: [step:hero_profile_sheet] }
+    prompt: >
+      Smooth 3/4 orbit as silk sleeves ripple in twilight.
+      Audio: Calm voice says: "Every detail moves in unbroken grace."
+    params: { aspect: "16:9", max_credits: 25 }
+
+  - name: final_mp4                 # Step 3: 1080p 48 kHz FFmpeg assembly
+    type: video.assemble
+    inputs: { clips: [step:hero_action_clip] }
+    params: { width: 1920, height: 1080, fps: 30 }
+```
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    Y["YAML Manifest"] --> P["Planner & SHA256 Cache"]
+    P --> R{"Cloud-First Router"}
+    R -->|"1st"| C1["Flow / Web Quotas"]
+    R -->|"Fallback on Quota/Policy"| C2["Gemini Web / ChatGPT CHAT"]
+    R -->|"Final Fallback / Surgical"| C3["Local ComfyUI"]
+    C1 & C2 & C3 --> L["SQLite WAL Ledger"]
+    L --> F["FFmpeg 48 kHz Assembly"]
+    F --> M["final.mp4"]
+```
+
+VideoFactory caches every completed asset by input hash (`CACHED` on re-runs), logs intent before submitting metered work, and separates technical internals into [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
 ## Quick Install
 
-**Prerequisites**
+**Prerequisites:** Python **3.11+**, **FFmpeg / FFprobe** on `PATH`, **Google Chrome** *(for web-quota sessions)*, optional local **ComfyUI** (`http://127.0.0.1:8188`).
 
-- **Python 3.11+**
-- **FFmpeg / FFprobe** on `PATH`
-- **Google Chrome** (for browser-based web-quota logins)
-- *Optional:* local **ComfyUI** running at `http://127.0.0.1:8188`
-
-### macOS / Linux (bash)
+### macOS / Linux (`bash`)
 
 ```bash
 git clone https://github.com/koala-penguin/VideoFactory.git
 cd VideoFactory
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 cp .env.example .env
-vf doctor
 ```
 
-### Windows (PowerShell)
+### Windows (`PowerShell`)
 
 ```powershell
 git clone https://github.com/koala-penguin/VideoFactory.git
@@ -43,22 +95,19 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e .
 Copy-Item .env.example .env
-vf doctor
 ```
 
-### Optional Provider Setup
+<details>
+<summary>Optional: Isolated provider tools &amp; MCP client config</summary>
 
-VideoFactory uses isolated per-tool virtual environments or built-in Playwright sessions so third-party packages never pollute your core environment:
-
-| Provider | Setup | Sign-in Command |
+| Provider | Extra Setup | Session Sign-in |
 |---|---|---|
-| **Google Flow** *(images, video + native audio)* | `pip install gflow-cli` *(or in its own venv via `VF_GFLOW_EXE`)* | `vf login flow` |
-| **NotebookLM** *(scripts, Audio/Video Overviews, slides)* | `python -m venv .venv-nlm && .venv-nlm/bin/pip install notebooklm-mcp-cli` *(or `.venv-nlm\Scripts\pip.exe` on Windows; auto-detected)* | `vf login notebooklm` |
-| **Gemini Web** *(images, Veo daily quota, music)* | Built-in Playwright CDP (no extra package) | `vf login gemini` |
-| **ChatGPT Web** *(images, personal CHAT-only account)* | Built-in Playwright + `ChatGPTGuard` (no extra package) | `vf login chatgpt` |
-| **ComfyUI** *(local GPU backup & surgical ops)* | Start ComfyUI on `http://127.0.0.1:8188` | Auto-detected by `vf doctor` |
+| **Google Flow** | `pip install gflow-cli` *(or separate venv via `VF_GFLOW_EXE`)* | `vf login flow` |
+| **NotebookLM** | `python -m venv .venv-nlm` + `pip install notebooklm-mcp-cli` *(auto-detected)* | `vf login notebooklm` |
+| **Gemini Web / ChatGPT Web** | Built-in Playwright CDP (no extra package) | `vf login gemini` / `vf login chatgpt` |
+| **ComfyUI** | Start local ComfyUI on `:8188` | Auto-detected by `vf doctor` |
 
-**MCP Clients** (Claude Desktop, Cursor, Antigravity, etc.):
+MCP client snippet (`Claude Desktop`, `Cursor`, `Antigravity`):
 
 ```json
 {
@@ -68,113 +117,109 @@ VideoFactory uses isolated per-tool virtual environments or built-in Playwright 
 }
 ```
 
+</details>
+
 ---
 
-## Quickstart (30 Seconds)
+## 2-Minute Quickstart
+
+### Offline Dry-Run (Zero Accounts Needed)
+
+Check your local environment and preview exact routing + estimated credits with **no logins**:
 
 ```bash
-vf doctor                                         # Check FFmpeg, Chrome, sessions, and ComfyUI
-vf plan examples/character_video_template.yaml    # Dry-run: routing chain, cache hits, credit estimate
-vf run  examples/character_video_template.yaml    # Execute with WAL checkpointing & auto-fallback
-vf studio                                         # Local UI at http://127.0.0.1:8765 (prints X-VF-Token)
+vf doctor
+vf plan examples/character_video_template.yaml
 ```
 
-Useful operational commands:
+Example `vf plan` output:
 
-- `vf status --project <name>` — inspect per-step states, cached asset hashes, and daily budget usage
-- `vf reset-step <step_id>` — manually re-queue a failed or blocked step
-- `vf comfy models` — list installed local ComfyUI checkpoints, LoRAs, and workflows
-- `vf mcp` — start the stdio MCP server
+```text
+               Plan: character_video_template (routing_mode=cloud_first)
+┌────────────┬──────────┬─────────┬───────────────┬──────────────────────────────┬────────┐
+│ Step       │ ID       │ Backend │ Model         │ Fallbacks                    │ Status │
+├────────────┼──────────┼─────────┼───────────────┼──────────────────────────────┼────────┤
+│ hero_pro…  │ 7f0b717… │ flow    │ flow:nano-pro │ flow:nano2, chatgpt_web:ima… │ RUN    │
+│ hero_act…  │ 232d638… │ flow    │ flow:omni-1.2 │ flow:veo-lite, gemini_web:v… │ PROVI… │
+│ final_mp4  │ e997a0e… │ local   │ local:ffmpeg… │ -                            │ PROVI… │
+└────────────┴──────────┴─────────┴───────────────┴──────────────────────────────┴────────┘
+```
 
----
+### Render a Video (Requires 1+ Configured Backend)
 
-## Architecture & Routing
-
-### Cloud-First Routing (with Automatic Fallback)
-
-Default routing (`routing_mode: cloud_first`; toggleable to `local_first`) prioritizes free/web-quota cloud providers and falls through cleanly on quota exhaustion, policy blocks, or circuit-breaker trips while keeping surgical operations local:
-
-| Task / Capability | Default Routing Chain (left → right) |
-|---|---|
-| **Images & character sheets** | `flow:nano2` / `flow:nano-pro` *(0 video credits)* → `chatgpt_web:image` *(CHAT-only)* → `gemini_web:image` → ComfyUI (`Flux2-Klein`, `Qwen-Image`, `HiDream`) |
-| **Video + native 48 kHz audio** | `flow:omni-1.2` *(≤15s, ≤7 ref images, native dialogue/SFX)* → `flow:veo-lite` → `gemini_web:video` *(Veo daily web quota)* → ComfyUI (`LTX-2.5`, `MiniMax-H3`) |
-| **Music** | `gemini_web:music` → ComfyUI (`ACE-Step 1.5`, `Stable Audio 3`) |
-| **Research & docs** | `notebooklm` (`nlm`) for scripts, Audio/Video Overviews, slide decks, and infographics |
-| **Surgical local ops** | ComfyUI (`4x-UltraSharp` upscale, `Qwen-Image` mask/edit, `LTX-2.5` interpolation, `VibeVoice` / `SoulX-Podcast` voice fallback) + `ffmpeg`/`ffprobe` 48 kHz assembly |
-
-**No `edge-tts`.** Speech, dialogue, lip-sync, and synchronized SFX belong natively inside video AI prompts, with local neural voices as standalone fallback only.
-
-### Production Guardrails
-
-| Guardrail | Behavior |
-|---|---|
-| **Character Profile-Sheet-First** | `type: character.profile` + built-in `.agents/skills/character-reference-sheet/` skill generate text-free multi-angle character sheets before any character motion cut for consistent identity. |
-| **Credit-Safe Execution** | SQLite WAL (`state.sqlite`) + content-addressed `step_id` caching + write-ahead `SUBMIT_INTENT` & `UNKNOWN_SUBMIT` reconciliation ensure crashes never double-charge metered backends. |
-| **Budgets & Circuit Breakers** | Per-backend daily attempt/credit limits (`daily_budgets`) and persistent circuit breakers (`vf breaker reset <backend>`). |
-| **`ChatGPTGuard`** | Enforces personal `https://chatgpt.com/` CHAT mode only; blocks Work/Enterprise workspaces, `/codex`, `/wham`, and paid OpenAI API SDK calls. |
-| **Zero Telemetry** | Enforces `GFLOW_CLI_TELEMETRY=0`, `GFLOW_CLI_UPDATE_CHECK=0`, `DO_NOT_TRACK=1`, and `FASTMCP_TELEMETRY_MODE=off`. |
-| **Local Studio Auth** | `vf studio` binds strictly to `127.0.0.1` and protects mutating API routes with a per-run `X-VF-Token`. |
+```bash
+vf login flow                                  # Sign in once via isolated Chrome profile
+vf run examples/character_video_template.yaml  # Cached & crash-resumable execution
+vf studio                                      # Local web dashboard (http://127.0.0.1:8765)
+```
 
 ---
 
-## Open-Source Community Roadmap
+## Providers, Connection Method & Account Risk
 
-Community PRs are warmly welcome! Items tagged **`help wanted`** are great entry points — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Transparency matters when automating consumer AI tools:
 
-### 1. Free & Web-Quota Video Generation Platforms `help wanted`
+| Provider | Capabilities | Mechanism | Quota / Cost Model | Account / ToS Risk | Status |
+|---|---|---|---|---|---|
+| **Google Flow** | Images, `character.profile`, video + 48 kHz audio | Isolated `gflow` CLI | Subscription credits (`0` for images) | Consumer session automation; stay within your own quota | ✅ Implemented |
+| **Gemini Web** | Images, Veo video, music | Isolated Chrome CDP (`gemini.google.com`) | Web daily quota | Consumer UI automation; daily rate limits apply | ✅ Implemented |
+| **ChatGPT Web** | Images, `character.profile` | Playwright + `ChatGPTGuard` | Personal ChatGPT quota | Consumer UI automation; `ChatGPTGuard` blocks Work/Enterprise, `/codex`, and API billing | ✅ Implemented |
+| **NotebookLM** | Research scripts, Audio/Video Overviews, slides | Isolated `nlm` CLI | Consumer NotebookLM quota | Standard CLI wrapper against your account | ✅ Implemented |
+| **ComfyUI** | Local image, video + audio, upscaling, masking, TTS fallback | Local HTTP API (`:8188`) | Free local GPU | Zero cloud account risk | ✅ Implemented |
+| **Kling / Hailuo / Wan / Pika / Luma / Runway** | Additional free-tier & API video backends | Official APIs / Web | Per-provider free tier or credits | Official API preferred; user-session web opt-in | 🗺️ Roadmap |
 
-Every backend plugs cleanly into the `Provider` protocol (`src/videofactory/providers/base.py`) and routing table (`src/videofactory/config/models.yaml`):
-
-- [ ] **Kling AI Web** *(free daily credits & image-to-video motion control)*
-- [ ] **Hailuo / MiniMax Web** *(free web tier + native audio support)*
-- [ ] **Pika** *(web free credits & Pikaffects)*
-- [ ] **Runway** *(free tier / Gen-4 Turbo)*
-- [ ] **Luma Dream Machine** *(free monthly tier & keyframe interpolation)*
-- [ ] **PixVerse & Vidu** *(fast character-consistent web quotas)*
-- [ ] **Wan 2.2 / Wan 2.6 Web & Qwen Video** *(Alibaba Tongyi Wanxiang web quota)*
-- [ ] **HunyuanVideo / SkyReels** *(open-weight web demo & API wrappers)*
-- [ ] **Seedance / Jimeng** *(ByteDance web quota video)*
-- [ ] **Grok Imagine / Meta AI** *(free consumer web video quotas)*
-
-### 2. Open-Weight Local ComfyUI Workflows `help wanted`
-
-- [ ] Ready-to-drop workflow JSON templates for **Wan 2.2**, **HunyuanVideo**, **LTX-2.5**, and **MiniMax-H3**
-- [ ] Auto-VRAM tiering to select quantization, resolution, and offload strategy automatically (`8 GB` / `12 GB` / `16 GB` / `24 GB+`)
-
-### 3. Post-Production & Multi-Language Subtitles
-
-- [ ] Built-in `vf subtitle` CLI/step type for multi-language `.srt` / `.ass` subtitle styling, location cards, and FFmpeg hard-burn `help wanted`
-- [ ] Beat-synced cut transitions driven by music tempo / energy
-- [ ] Scene keyframe contact-sheet & storyboard preview generator (`vf preview`)
-
-### 4. Plugin Architecture & Developer Experience
-
-- [ ] Entry-point provider plugin SDK (`videofactory.providers` discovery) so external packages can register custom video backends without core edits `help wanted`
-- [ ] Cross-platform Playwright login helpers & headless verification harness
-- [ ] Interactive Studio UI timeline editor, cost tracker, and live clip player (`vf studio`)
+> **Why `ChatGPTGuard` exists:** It protects users from accidentally running automation against Work/Enterprise workspaces or billing endpoints by hard-blocking non-personal URLs, Service Workers, and OpenAI SDK calls.
 
 ---
 
-## Security & Privacy
+## Local ComfyUI Hardware Guide
 
-VideoFactory keeps all sessions, credentials, and personal media strictly local. The following paths are **gitignored and must never be committed**:
+**No GPU is required** to use VideoFactory in default `routing_mode: cloud_first` — FFmpeg handles final assembly on any CPU. If you want local ComfyUI fallback (`local_first` or offline generation):
 
-| Path | Contents |
-|---|---|
-| `profiles/` | Browser cookies & isolated Playwright session folders |
-| `state.sqlite*` | Local SQLite WAL execution state, remote job IDs, and budgets |
-| `.env`, `.env.*` | Local environment overrides and optional keys *(only `.env.example` is tracked)* |
-| `.locks/`, `tmp/` | Runtime lane locks and temporary scratch files |
-| `projects/`, `outputs/`, `assets/` | Your personal film projects, character portraits, rendered clips, and SHA256 asset store |
-
-- Zero telemetry or background update checks are permitted in core dependencies.
-- Web-quota automations execute strictly within your own logged-in browser session and remain subject to each platform's Terms of Service.
-- **Disclaimer:** VideoFactory is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google, OpenAI, ComfyUI, or any third-party media platform listed in the roadmap.
+| Task | Example Models | Recommended VRAM |
+|---|---|---|
+| Image upscale & masking | `4x-UltraSharp`, `Qwen-Image` | `8 GB+` |
+| Image generation (`fp8`) | `Flux2-Klein-9B`, `HiDream-O1` | `12 GB+` |
+| Joint audio-video | `LTX-2.5`, `MiniMax-H3` | `12–24 GB+` |
+| Music & neural voice fallback | `ACE-Step 1.5`, `Stable Audio 3`, `VibeVoice` | `8–12 GB+` |
 
 ---
 
-## Contributing & License
+## Add a Provider in ~15 Minutes & Community Roadmap
 
-Contributions of new free/web-quota providers, ComfyUI workflows, tests, and documentation are welcome — start with [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are super welcome! Implementing a new free-tier API, open-weight wrapper, or web provider takes one class and two config entries (see [CONTRIBUTING.md](CONTRIBUTING.md) and [`help wanted` issues](https://github.com/koala-penguin/VideoFactory/labels/help%20wanted)):
 
-Released under the **[MIT License](LICENSE)**.
+```python
+# src/videofactory/providers/my_provider.py
+from pathlib import Path
+from videofactory.providers.base import AccountStatus, JobStatus, RemoteRef, StepSpec
+
+class MyVideoProvider:
+    name = "my_provider"
+
+    def preflight(self) -> AccountStatus: ...
+    def submit(self, step: StepSpec) -> RemoteRef: ...
+    def reconcile(self, step: StepSpec, prev_ref: RemoteRef | None) -> RemoteRef | None: ...
+    def poll(self, ref: RemoteRef) -> JobStatus: ...
+    def download(self, ref: RemoteRef, dest_dir: Path) -> list[Path]: ...
+```
+
+Then register models in [`src/videofactory/config/models.yaml`](src/videofactory/config/models.yaml), add mock + fallback tests under `tests/`, and run `pytest -v` (zero live accounts required).
+
+### Open-Source Roadmap
+
+- [ ] **Official Free-Tier & Web Video Providers `help wanted`**: Kling AI, Hailuo / MiniMax, Pika, Runway, Luma Dream Machine, PixVerse, Vidu, Wan 2.2 / 2.6, HunyuanVideo / SkyReels, Fal/Replicate open-weight adapters
+- [ ] **No-Login Offline Demo (`examples/hello_offline.yaml`) `good first issue`**: End-to-end FFmpeg + synthetic media runnable with zero browser logins
+- [ ] **ComfyUI Open-Weight Workflow Pack `help wanted`**: Ready-to-drop Wan 2.2 / HunyuanVideo / LTX-2.5 / MiniMax-H3 JSONs + automatic VRAM tiering (`8/12/16/24 GB+`)
+- [ ] **Multi-Language Subtitle Engine (`vf subtitle`) `help wanted`**: Built-in `.srt`/`.ass` timing, location titles, and FFmpeg hard-burn CLI
+- [ ] **Provider Plugin SDK `help wanted`**: Entry-point plugin discovery (`videofactory.providers`) + PyPI distribution (`pipx install videofactory`)
+
+---
+
+## Security, Privacy & License
+
+- **Local-only sensitive paths** (all excluded by [`.gitignore`](.gitignore)): `/profiles/`, `/state.sqlite*`, `/.env`, `/.locks/`, `/projects/`, `/outputs/`, `/assets/`, `/local/`, `/tmp/`.
+- **Zero telemetry**: Enforces telemetry opt-out across all bundled tools (`GFLOW_CLI_TELEMETRY=0`, `DO_NOT_TRACK=1`, `FASTMCP_TELEMETRY_MODE=off`). Report security issues privately via the GitHub Security tab ([SECURITY.md](SECURITY.md)).
+- **Non-affiliation disclaimer**: VideoFactory is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google, OpenAI, ComfyUI, or any third-party media platform listed above. Users remain responsible for complying with each provider's Terms of Service.
+
+Released under the **[MIT License](LICENSE)** · Contributions governed by [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
