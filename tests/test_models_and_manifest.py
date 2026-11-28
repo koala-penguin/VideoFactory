@@ -260,12 +260,8 @@ def test_edge_tts_permanently_banned(tmp_path: Path) -> None:
         assert "import edge_tts" not in src_text
         assert "from edge_tts" not in src_text
 
-    manifest_paths = [
-        root / "examples" / "character_video_template.yaml",
-        root / "examples" / "frugal_demo_project.yaml",
-        root / "examples" / "smoke_test_cloud_first.yaml",
-        root / "projects" / "moonlit_jade_pavilion" / "project.yaml",
-    ]
+    manifest_paths = sorted((root / "examples").glob("*.yaml"))
+    assert manifest_paths
     for mpath in manifest_paths:
         raw_text = mpath.read_text(encoding="utf-8")
         assert "edge-tts" not in raw_text.lower()

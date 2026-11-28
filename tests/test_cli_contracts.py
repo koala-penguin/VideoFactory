@@ -79,7 +79,9 @@ def test_flow_provider_flags_zero_credits_and_reconcile(monkeypatch: pytest.Monk
         return subprocess.CompletedProcess(cmd, 0, stdout='{"status": "ok"}', stderr="")
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
-    prov = FlowProvider(gflow_exe=default_gflow_exe(WORKSPACE_ROOT), work_dir=tmp_path)
+    fake_gflow = tmp_path / "gflow"
+    fake_gflow.write_text("stub", encoding="utf-8")
+    prov = FlowProvider(gflow_exe=str(fake_gflow), work_dir=tmp_path)
     st = prov.preflight()
     assert st.ready is True
     assert st.credits == 0.0  # 0 credits must not collapse to None
