@@ -20,9 +20,18 @@ VideoFactory turns a declarative YAML pipeline into a finished 1080p video with 
 
 ## Visual Showcase
 
+![Three Kingdoms Lianhuanji Multi-Character Showcase](docs/media/lianhuanji_showcase.jpg)
+
+> **Three Kingdoms: The Chain Stratagem (*Lianhuanji*)** · 4 fictional character sheets (`0` video credits) + 11 cuts (`264` Flow credits) · **`88.49s`** · **`1920×1080` H.264 30fps** · **`48 kHz` stereo native classical Mandarin dialogue/SFX + burned-in Korean subtitles** · **[▶ Download full 1080p demo MP4](https://github.com/koala-penguin/VideoFactory/releases/download/v0.1.0/lianhuanji_demo_1080p_kr_sub.mp4)**
+
+<details>
+<summary>More Showcase: Eclipse Zero (Sci-Fi Single-Hero Teaser · 24.15s)</summary>
+
 ![VideoFactory Character Consistency Showcase](docs/media/eclipse_zero_showcase.jpg)
 
-> **100% fictional AI character demo** · Generated via `vf` pipeline · **`24.15s`** · **`1920×1080` H.264 30fps** · **`48 kHz` stereo native speech/SFX** · **`0` image credits + `72` video credits across 3 cuts** · **[▶ Download full 1080p demo MP4 in `v0.1.0` Release](https://github.com/koala-penguin/VideoFactory/releases/tag/v0.1.0)**
+> **100% fictional AI character demo** · Generated via `vf` pipeline · **`24.15s`** · **`1920×1080` H.264 30fps** · **`48 kHz` stereo native speech/SFX** · **`0` image credits + `72` video credits across 3 cuts** · **[▶ Download 1080p demo MP4](https://github.com/koala-penguin/VideoFactory/releases/download/v0.1.0/eclipse_zero_demo_1080p.mp4)** · **[All `v0.1.0` Release assets](https://github.com/koala-penguin/VideoFactory/releases/tag/v0.1.0)**
+
+</details>
 
 Here is the core 20-line YAML pattern behind character-consistent multi-cut pipelines:
 
