@@ -1,0 +1,41 @@
+# Virtual environments
+/.venv/
+/.venv*/
+/venv/
+
+# Local runtime state, secrets, and isolated browser logins (NEVER commit)
+/profiles/
+/state.sqlite*
+/.locks/
+/.env
+/.env.*
+!/.env.example
+
+# Personal projects, local notes, rendered media, and source assets
+/local/
+/projects/
+/assets/
+/outputs/
+/tmp/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.zip
+
+# Build & Python caches
+*.egg-info/
+/build/
+/dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Logs, backups, OS artifacts
+*.log
+*.bak
+*.bak*
+.DS_Store
+Thumbs.db

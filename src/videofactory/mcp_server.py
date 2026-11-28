@@ -1,0 +1,308 @@
+"""Unified VideoFactory stdio MCP server (`vf mcp`)."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import anyio
+from mcp.server.mcpserver import MCPServer
+
+from . import __version__
+from .browser_guard import profile_dir
+from .manifest import DailyBudgetConfig, ProjectManifest, StepManifest, load_manifest
+from .orchestrator import Orchestrator
+from .providers.base import Provider
+from .providers.chatgpt_web import ChatGPTWebProvider
+from .providers.comfyui import ComfyUIProvider
+from .providers.flow import FlowProvider, default_gflow_exe
+from .providers.gemini_web import GeminiWebProvider
+from .providers.local_media import assemble_video
+from .providers.notebooklm import NotebookLMProvider
+from .state import StateStore
+
+
+def default_workspace_root() -> Path:
+    return Path(os.environ.get("VF_WORKSPACE", Path.cwd()))
+
+
+def build_provider_factory(root: Path, state: StateStore):
+    profiles = root / "profiles"
+
+    def _factory(backend: str, account: str) -> Provider:
+        acct = account or "default"
+        if backend == "comfyui":
+            return ComfyUIProvider()
+        if backend == "flow":
+            return FlowProvider(
+                gflow_exe=default_gflow_exe(root),
+                work_dir=root / "outputs" / "flow",
+            )
+        if backend == "chatgpt_web":
+            return ChatGPTWebProvider(
+                profile_path=profile_dir(profiles, "chatgpt_web", acct),
+                profile_root=profiles,
+                account=acct,
+                state_store=state,
+                work_dir=root / "outputs" / "chatgpt_web",
+            )
+        if backend == "gemini_web":
+            return GeminiWebProvider(
+                profile_path=profile_dir(profiles, "gemini_web", acct),
+                profile_root=profiles,
+                account=acct,
+                work_dir=root / "outputs" / "gemini_web",
+            )
+        if backend == "notebooklm":
+            return NotebookLMProvider(
+                work_dir=root / "outputs" / "notebooklm",
+                workspace_root=root,
+            )
+        raise KeyError(f"Unknown backend '{backend}'")
+
+    return _factory
+
+
+def build_orchestrator(root: Path, state: StateStore) -> Orchestrator:
+    factory = build_provider_factory(root, state)
+    providers = {
+        name: factory(name, "default")
+        for name in ("comfyui", "flow", "chatgpt_web", "gemini_web", "notebooklm")
+    }
+    return Orchestrator(
+        workspace_root=root,
+        state_store=state,
+        providers=providers,
+        provider_factory=factory,
+        jitter_range=(2.0, 5.0),
+    )
+
+
+def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
+    root = workspace_root or default_workspace_root()
+    server = MCPServer("videofactory", version=__version__)
+
+    @server.tool()
+    async def vf_doctor() -> str:
+        """Check local ComfyUI, browser binaries, isolated venvs, and circuit breakers."""
+
+        def _sync() -> str:
+            with StateStore(root / "state.sqlite") as state:
+                orch = build_orchestrator(root, state)
+                statuses = {}
+                for name, prov in orch.providers.items():
+                    st = prov.preflight()
+                    statuses[name] = {"ready": st.ready, "detail": st.detail, "credits": st.credits}
+                return json.dumps(
+                    {
+                        "workspace": str(root),
+                        "providers": statuses,
+                        "circuit_breakers": state.list_circuit_breakers(),
+                    },
+                    indent=2,
+                )
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    @server.tool()
+    async def vf_comfy_status() -> str:
+        """Read-only check of local ComfyUI GPU/VRAM and available model folders."""
+
+        def _sync() -> str:
+            st = ComfyUIProvider().preflight()
+            return json.dumps({"ready": st.ready, "detail": st.detail, "extra": st.extra}, indent=2)
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    @server.tool()
+    async def vf_plan(manifest_path: str) -> str:
+        """Validate a project.yaml manifest, check retiring models, and show execution plan."""
+
+        def _sync() -> str:
+            with StateStore(root / "state.sqlite") as state:
+                orch = build_orchestrator(root, state)
+                manifest = load_manifest(Path(manifest_path))
+                planned = orch.plan(manifest)
+                return json.dumps(
+                    [
+                        {
+                            "name": p.name,
+                            "step_id": p.step_id,
+                            "backend": p.backend,
+                            "model_id": p.model_id,
+                            "cost_tier": p.cost_tier,
+                            "cost_class": p.cost_class,
+                            "cached": p.cached,
+                            "provisional": p.provisional,
+                            "fallback_models": p.fallback_models,
+                            "dependencies": p.dependencies,
+                        }
+                        for p in planned
+                    ],
+                    indent=2,
+                )
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    @server.tool()
+    async def vf_run(manifest_path: str) -> str:
+        """Execute a project.yaml pipeline with write-ahead intent and budget protection."""
+
+        def _sync() -> str:
+            with StateStore(root / "state.sqlite") as state:
+                orch = build_orchestrator(root, state)
+                manifest = load_manifest(Path(manifest_path))
+                outputs = orch.run(manifest)
+                return json.dumps({k: [str(p) for p in v] for k, v in outputs.items()}, indent=2)
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    @server.tool()
+    async def vf_status(project: str | None = None) -> str:
+        """Inspect persisted pipeline step states and daily budget usage."""
+
+        def _sync() -> str:
+            with StateStore(root / "state.sqlite") as state:
+                return json.dumps(
+                    {
+                        "steps": state.list_steps(project),
+                        "budgets": state.list_budgets(),
+                        "circuit_breakers": state.list_circuit_breakers(),
+                    },
+                    indent=2,
+                )
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    @server.tool()
+    async def vf_chatgpt_image(
+        prompt: str,
+        temporary: bool = False,
+        reference_image: str | None = None,
+        account: str = "default",
+    ) -> str:
+        """Generate an image via ChatGPT Web in strict CHAT-only mode through Orchestrator."""
+
+        def _sync() -> str:
+            with StateStore(root / "state.sqlite") as state:
+                orch = build_orchestrator(root, state)
+                inputs: dict[str, Any] = {"image": reference_image} if reference_image else {}
+                daily_attempts = int(os.environ.get("VF_MCP_DAILY_ATTEMPTS", "30"))
+                manifest = ProjectManifest(
+                    name="mcp_chatgpt_image",
+                    account=account,
+                    daily_budgets={
+                        "chatgpt_web": DailyBudgetConfig(max_attempts=daily_attempts, max_credits=0.0)
+                    },
+                    steps=[
+                        StepManifest(
+                            name="chatgpt_image",
+                            type="image.generate",
+                            backend="chatgpt_web",
+                            model="chatgpt_web:image",
+                            prompt=prompt,
+                            inputs=inputs,
+                            params={"temporary": temporary},
+                        )
+                    ],
+                )
+                outputs = orch.run(manifest)
+                return json.dumps(
+                    {"files": [str(p) for p in outputs.get("chatgpt_image", [])]},
+                    indent=2,
+                )
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    @server.tool()
+    async def vf_gemini_web(
+        prompt: str,
+        tool: str = "image",
+        reference_image: str | None = None,
+        account: str = "default",
+    ) -> str:
+        """Generate image, video, or music on gemini.google.com/app through Orchestrator."""
+
+        def _sync() -> str:
+            with StateStore(root / "state.sqlite") as state:
+                orch = build_orchestrator(root, state)
+                stype = (
+                    "video.generate"
+                    if tool == "video"
+                    else "audio.music"
+                    if tool == "music"
+                    else "image.generate"
+                )
+                model_id = f"gemini_web:{tool}" if tool in ("image", "video", "music") else "gemini_web:image"
+                inputs: dict[str, Any] = {"image": reference_image} if reference_image else {}
+                daily_attempts = int(os.environ.get("VF_MCP_DAILY_ATTEMPTS", "30"))
+                daily_credits = float(os.environ.get("VF_MCP_DAILY_CREDITS", "50.0"))
+                manifest = ProjectManifest(
+                    name="mcp_gemini_web",
+                    account=account,
+                    daily_budgets={
+                        "gemini_web": DailyBudgetConfig(
+                            max_attempts=daily_attempts, max_credits=daily_credits
+                        )
+                    },
+                    steps=[
+                        StepManifest(
+                            name=f"gemini_{tool}",
+                            type=stype,
+                            backend="gemini_web",
+                            model=model_id,
+                            prompt=prompt,
+                            inputs=inputs,
+                            params={"tool": tool},
+                            cost_class="metered" if tool == "video" else "free",
+                        )
+                    ],
+                )
+                outputs = orch.run(manifest)
+                return json.dumps(
+                    {"files": [str(p) for p in outputs.get(f"gemini_{tool}", [])]},
+                    indent=2,
+                )
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    @server.tool()
+    async def vf_assemble(
+        clips: list[str],
+        out_file: str,
+        voiceover: str | None = None,
+        music: str | None = None,
+        music_volume: float = 0.18,
+    ) -> str:
+        """Normalize and stitch heterogeneous clips + optional audio tracks via FFmpeg."""
+
+        def _sync() -> str:
+            out = assemble_video(
+                [Path(c) for c in clips],
+                Path(out_file),
+                voiceover_path=Path(voiceover) if voiceover else None,
+                music_path=Path(music) if music else None,
+                music_volume=music_volume,
+            )
+            return json.dumps({"file": str(out)}, indent=2)
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    @server.tool()
+    async def vf_circuit_breaker_status() -> str:
+        """List persistent circuit-breaker flags for web backends."""
+
+        def _sync() -> str:
+            with StateStore(root / "state.sqlite") as state:
+                return json.dumps(state.list_circuit_breakers(), indent=2)
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    return server
+
+
+def run_mcp(workspace_root: Path | None = None) -> None:
+    srv = create_mcp_server(workspace_root)
+    srv.run(transport="stdio")

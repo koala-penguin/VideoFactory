@@ -1,0 +1,63 @@
+name: cloud_first_demo_project
+account: default
+routing_mode: cloud_first
+
+daily_budgets:
+  flow:
+    max_attempts: 15
+    max_credits: 80.0
+  chatgpt_web:
+    max_attempts: 20
+    max_credits: 0.0
+  gemini_web:
+    max_attempts: 20
+    max_credits: 20.0
+
+steps:
+  - name: script_research
+    type: research.script
+    backend: notebooklm
+    model: notebooklm:research
+    prompt: "Create a crisp 3-scene storyboard and narration script for a 20-second futuristic Tokyo dawn short film."
+
+  - name: hero_keyframe
+    type: image.generate
+    backend: auto
+    complexity: high
+    prompt: "Cinematic wide shot of neon-lit Tokyo skyline at golden sunrise, atmospheric mist, ultra detailed 16:9"
+    params:
+      aspect: "16:9"
+
+  - name: hero_keyframe_upscaled
+    type: image.upscale
+    backend: auto
+    inputs:
+      image: step:hero_keyframe
+    params:
+      upscale_model: "4x-UltraSharp.pth"
+
+  - name: hero_video_shot
+    type: video.generate
+    backend: auto
+    complexity: high
+    prompt: >
+      Slow cinematic aerial push-in over sunlit misty Tokyo skyscrapers as golden light breaks through clouds.
+      Audio: Serene, resonant narrator voice says: "At dawn, Tokyo wakes between steel, mist, and gold."
+      Soft high-altitude morning wind and distant city hush.
+    inputs:
+      image: step:hero_keyframe_upscaled
+    params:
+      aspect: "16:9"
+      duration: 8
+      max_credits: 25
+
+  - name: final_cut
+    type: video.assemble
+    backend: auto
+    inputs:
+      clips:
+        - step:hero_video_shot
+    params:
+      width: 1920
+      height: 1080
+      fps: 30

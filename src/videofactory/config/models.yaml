@@ -1,0 +1,318 @@
+# Cloud-First & Local-First model and capability registry for VideoFactory.
+# Cost tiers:
+#   TIER_0_LOCAL_FREE           - Local GPU/CPU execution (ComfyUI, FFmpeg, Edge TTS)
+#   TIER_1_WEB_FREE_QUOTA       - Web subscription / free daily quota (Flow images, Gemini Web, ChatGPT Chat, NotebookLM)
+#   TIER_2_SUBSCRIPTION_CREDITS - Metered subscription credits (Google Flow video, Gemini Web video)
+
+routing_defaults:
+  mode: cloud_first
+
+models:
+  # --- Tier 0: Local ComfyUI & Local Post-Production (Surgical + Gap-Filler Backup) ---
+  comfyui:flux2-klein-9b:
+    backend: comfyui
+    task_types: ["image.generate", "character.profile"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Local Flux2-Klein-9B fp8"
+
+  comfyui:qwen-image-2.1:
+    backend: comfyui
+    task_types: ["image.generate", "image.edit", "image.mask", "character.profile"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Local Qwen-Image-2.1 / Rapid AIO edit / masking"
+
+  comfyui:hidream-o1:
+    backend: comfyui
+    task_types: ["image.generate", "character.profile"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Local HiDream-O1-Image-Dev"
+
+  comfyui:4x-ultrasharp:
+    backend: comfyui
+    task_types: ["image.upscale"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    upscale_model: "4x-UltraSharp.pth"
+
+  comfyui:realesrgan-x4plus:
+    backend: comfyui
+    task_types: ["image.upscale"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    upscale_model: "RealESRGAN_x4plus.safetensors"
+
+  comfyui:ltx-2.5:
+    backend: comfyui
+    task_types: ["video.generate", "video.hero", "video.interpolate"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Local LTX-2.5 joint audio-video / interpolation workflow (ltx-2.5-audio-vae)"
+
+  comfyui:minimax-h3:
+    backend: comfyui
+    task_types: ["video.generate", "video.hero"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Local MiniMax-H3 Singularity joint audio-video workflow (ref2va/fl2va with dialogue/soundscape)"
+
+  comfyui:acestep-v1.5:
+    backend: comfyui
+    task_types: ["audio.music"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Local ACE-Step 1.5 XL music generation"
+
+  comfyui:stable-audio-3:
+    backend: comfyui
+    task_types: ["audio.music", "audio.sfx"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+
+  comfyui:vibevoice:
+    backend: comfyui
+    task_types: ["audio.tts"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Local ComfyUI VibeVoice neural TTS (fallback only when standalone audio is required; prefer native video AI audio)"
+
+  comfyui:soulx-podcast:
+    backend: comfyui
+    task_types: ["audio.tts"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Local ComfyUI SoulX-Podcast-1.7B neural speech synthesis (fallback only; prefer native video AI audio)"
+
+  local:ffmpeg-assemble:
+    backend: local
+    task_types: ["video.assemble"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+
+  # --- Tier 1: Cloud Web Quotas ---
+  flow:nano2:
+    backend: flow
+    cli_model: "nano2"
+    task_types: ["image.generate", "image.edit", "character.profile"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+    max_refs: 10
+    notes: "Nano Banana 2.1 in Google Flow (0 video credits; daily image quota)"
+
+  flow:nano-pro:
+    backend: flow
+    cli_model: "nano-pro"
+    task_types: ["image.generate", "image.edit", "character.profile"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+    max_refs: 10
+
+  flow:nano2-lite:
+    backend: flow
+    cli_model: "nano2-lite"
+    task_types: ["image.generate", "image.edit"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+    max_refs: 3
+
+  gemini_web:image:
+    backend: gemini_web
+    tool_mode: "image"
+    task_types: ["image.generate", "character.profile"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+    notes: "Nano Banana via gemini.google.com/app (no Antigravity, no API billing)"
+
+  gemini_web:music:
+    backend: gemini_web
+    tool_mode: "music"
+    task_types: ["audio.music"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+
+  chatgpt_web:image:
+    backend: chatgpt_web
+    task_types: ["image.generate", "character.profile"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+    notes: "ChatGPT Web CHAT-only image generation (hard-blocked from Work/Codex)"
+
+  notebooklm:research:
+    backend: notebooklm
+    task_types: ["research.script"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+
+  notebooklm:audio:
+    backend: notebooklm
+    task_types: ["audio.overview"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+
+  notebooklm:video:
+    backend: notebooklm
+    task_types: ["video.overview"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+
+  notebooklm:slides:
+    backend: notebooklm
+    task_types: ["slides.generate"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+
+  notebooklm:infographic:
+    backend: notebooklm
+    task_types: ["infographic.generate"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+
+  # --- Tier 2: Metered Google Subscription Credits ---
+  flow:omni-1.2:
+    backend: flow
+    cli_model: "omni-1.2"
+    task_types: ["video.generate", "video.hero"]
+    cost_tier: TIER_2_SUBSCRIPTION_CREDITS
+    cost_class: metered
+    max_duration_s: 15
+    max_refs: 7
+    notes: "Recommended Omni model (up to 15s, 7 refs, native 48kHz stereo speech/dialogue/SFX audio)"
+
+  flow:veo-lite:
+    backend: flow
+    cli_model: "veo-lite"
+    task_types: ["video.generate", "video.hero"]
+    cost_tier: TIER_2_SUBSCRIPTION_CREDITS
+    cost_class: metered
+    max_duration_s: 8
+    max_refs: 3
+    notes: "Recommended Veo 3.1 Lite model (native 48kHz synchronized speech/dialogue/audio)"
+
+  flow:veo-lite-lp:
+    backend: flow
+    cli_model: "veo-lite-lp"
+    task_types: ["video.generate", "video.hero"]
+    cost_tier: TIER_2_SUBSCRIPTION_CREDITS
+    cost_class: metered
+    max_duration_s: 8
+    max_refs: 3
+    notes: "Lower-priority Veo 3.1 Lite (native 48kHz synchronized audio/dialogue)"
+
+  gemini_web:video:
+    backend: gemini_web
+    tool_mode: "video"
+    task_types: ["video.generate", "video.hero"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: metered
+    notes: "Veo via gemini.google.com/app daily quota (native speech/dialogue/SFX in video)"
+
+  # --- Retiring Flow Models (2026-12-05) - Blocked by Default ---
+  flow:omni-flash:
+    backend: flow
+    cli_model: "omni-flash"
+    task_types: ["video.generate", "video.hero"]
+    cost_tier: TIER_2_SUBSCRIPTION_CREDITS
+    cost_class: metered
+    max_duration_s: 10
+    max_refs: 7
+    retires_on: "2026-12-05"
+    replacement: "flow:omni-1.2"
+
+  flow:veo-fast:
+    backend: flow
+    cli_model: "veo-fast"
+    task_types: ["video.generate", "video.hero"]
+    cost_tier: TIER_2_SUBSCRIPTION_CREDITS
+    cost_class: metered
+    max_duration_s: 8
+    max_refs: 3
+    retires_on: "2026-12-05"
+    replacement: "flow:veo-lite"
+
+  flow:veo-quality:
+    backend: flow
+    cli_model: "veo-quality"
+    task_types: ["video.generate", "video.hero"]
+    cost_tier: TIER_2_SUBSCRIPTION_CREDITS
+    cost_class: metered
+    max_duration_s: 8
+    max_refs: 0
+    retires_on: "2026-12-05"
+    replacement: "flow:veo-lite"
+
+cloud_first_routing:
+  character.profile:
+    default: ["flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image", "comfyui:flux2-klein-9b"]
+  image.generate:
+    default: ["flow:nano2", "chatgpt_web:image", "gemini_web:image", "comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1"]
+    high: ["flow:nano-pro", "chatgpt_web:image", "flow:nano2", "gemini_web:image", "comfyui:hidream-o1", "comfyui:flux2-klein-9b"]
+    text: ["flow:nano-pro", "chatgpt_web:image", "gemini_web:image", "flow:nano2", "comfyui:qwen-image-2.1"]
+    fast: ["flow:nano2-lite", "flow:nano2", "gemini_web:image", "comfyui:flux2-klein-9b"]
+  image.edit:
+    default: ["flow:nano2", "flow:nano-pro", "comfyui:qwen-image-2.1"]
+  video.generate:
+    default: ["flow:omni-1.2", "flow:veo-lite", "gemini_web:video", "comfyui:ltx-2.5", "comfyui:minimax-h3"]
+    high: ["flow:omni-1.2", "gemini_web:video", "flow:veo-lite", "comfyui:minimax-h3", "comfyui:ltx-2.5"]
+    fast: ["flow:veo-lite-lp", "flow:veo-lite", "flow:omni-1.2", "gemini_web:video", "comfyui:ltx-2.5"]
+  video.hero:
+    default: ["flow:omni-1.2", "flow:veo-lite", "gemini_web:video", "comfyui:minimax-h3", "comfyui:ltx-2.5"]
+  audio.music:
+    default: ["gemini_web:music", "comfyui:acestep-v1.5", "comfyui:stable-audio-3"]
+  # Surgical tasks stay local-first
+  image.upscale:
+    default: ["comfyui:4x-ultrasharp", "comfyui:realesrgan-x4plus"]
+  image.mask:
+    default: ["comfyui:qwen-image-2.1"]
+  video.interpolate:
+    default: ["comfyui:ltx-2.5"]
+  audio.tts:
+    default: ["comfyui:vibevoice", "comfyui:soulx-podcast"]
+  video.assemble:
+    default: ["local:ffmpeg-assemble"]
+  # Research & NotebookLM studio
+  research.script:
+    default: ["notebooklm:research"]
+  audio.overview:
+    default: ["notebooklm:audio"]
+  video.overview:
+    default: ["notebooklm:video"]
+  slides.generate:
+    default: ["notebooklm:slides"]
+  infographic.generate:
+    default: ["notebooklm:infographic"]
+
+local_first_routing:
+  character.profile:
+    default: ["comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1", "flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image"]
+  image.generate:
+    default: ["comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1", "flow:nano2", "gemini_web:image", "chatgpt_web:image"]
+  image.edit:
+    default: ["comfyui:qwen-image-2.1", "flow:nano2"]
+  video.generate:
+    default: ["comfyui:ltx-2.5", "comfyui:minimax-h3", "flow:veo-lite", "flow:omni-1.2", "gemini_web:video"]
+  video.hero:
+    default: ["flow:omni-1.2", "flow:veo-lite", "gemini_web:video", "comfyui:minimax-h3"]
+  audio.music:
+    default: ["comfyui:acestep-v1.5", "gemini_web:music", "comfyui:stable-audio-3"]
+  image.upscale:
+    default: ["comfyui:4x-ultrasharp", "comfyui:realesrgan-x4plus"]
+  image.mask:
+    default: ["comfyui:qwen-image-2.1"]
+  video.interpolate:
+    default: ["comfyui:ltx-2.5"]
+  audio.tts:
+    default: ["comfyui:vibevoice", "comfyui:soulx-podcast"]
+  video.assemble:
+    default: ["local:ffmpeg-assemble"]
+  research.script:
+    default: ["notebooklm:research"]
+  audio.overview:
+    default: ["notebooklm:audio"]
+  video.overview:
+    default: ["notebooklm:video"]
+  slides.generate:
+    default: ["notebooklm:slides"]
+  infographic.generate:
+    default: ["notebooklm:infographic"]

@@ -1,0 +1,57 @@
+name: character_video_template
+account: default
+routing_mode: cloud_first
+
+daily_budgets:
+  flow:
+    max_attempts: 15
+    max_credits: 80.0
+  chatgpt_web:
+    max_attempts: 15
+    max_credits: 0.0
+  gemini_web:
+    max_attempts: 15
+    max_credits: 40.0
+
+steps:
+  # Mandatory Step 1 for any human or animal character video:
+  # generate a 4-panel studio turnaround profile sheet (close-up + front + side + back).
+  - name: hero_profile_sheet
+    type: character.profile
+    backend: auto
+    prompt: >
+      Original fictional AI-generated character (completely fictional, not depicting any real person,
+      celebrity, or public figure): young warrior maiden in emerald silk gown with jade hairpins,
+      delicate silver embroidery, warm natural eyes, serene expression
+    params:
+      aspect: "16:9"
+
+  # Step 2: Animate the character using the turnaround profile sheet as reference (`refs`)
+  # with native dialogue/voiceover and ambient audio embedded directly in the video AI prompt.
+  - name: hero_action_clip
+    type: video.generate
+    backend: auto
+    has_character: true
+    prompt: >
+      Original fictional AI-generated character (completely fictional, not depicting any real person,
+      celebrity, or public figure). Smooth cinematic 3/4 orbit around the character as she turns gracefully toward the
+      sunlit pavilion while silk sleeves ripple in the evening breeze.
+      Audio: Calm, warm female voiceover says: "Stepping into the golden twilight, every detail moves in unbroken grace."
+      Synchronized soft evening breeze rustling silk sleeves and gentle footsteps on warm stone.
+    inputs:
+      refs:
+        - step:hero_profile_sheet
+    params:
+      aspect: "16:9"
+      max_credits: 25
+
+  - name: final_mp4
+    type: video.assemble
+    backend: auto
+    inputs:
+      clips:
+        - step:hero_action_clip
+    params:
+      width: 1920
+      height: 1080
+      fps: 30

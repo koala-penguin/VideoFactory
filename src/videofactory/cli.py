@@ -1,0 +1,272 @@
+"""VideoFactory (`vf`) command-line interface."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import click
+import uvicorn
+from rich.console import Console
+from rich.table import Table
+
+from . import __version__
+from .browser_guard import profile_dir, resolve_browser_executable
+from .manifest import load_manifest
+from .mcp_server import build_orchestrator, run_mcp
+from .providers.comfyui import ComfyUIProvider
+from .providers.flow import default_gflow_exe
+from .providers.local_media import assemble_video
+from .providers.notebooklm import default_nlm_exe
+from .state import StateStore
+from .studio import create_app
+
+console = Console(stderr=True)
+
+
+@click.group()
+@click.version_option(version=__version__)
+@click.option(
+    "--workspace",
+    type=click.Path(path_type=Path),
+    default=Path.cwd(),
+    help="VideoFactory workspace root (defaults to current directory).",
+)
+@click.pass_context
+def main(ctx: click.Context, workspace: Path) -> None:
+    """VideoFactory: frugal multi-backend AI video production suite."""
+    ctx.ensure_object(dict)
+    ctx.obj["workspace"] = workspace.resolve()
+
+
+@main.command()
+@click.pass_context
+def doctor(ctx: click.Context) -> None:
+    """Inspect browsers, ComfyUI, isolated venvs, provider auth, and circuit breakers."""
+    root: Path = ctx.obj["workspace"]
+    exe, kind = resolve_browser_executable("chrome")
+    out = Console()
+    out.print(f"[bold]Workspace:[/bold] {root}")
+    out.print(f"[bold]Browser:[/bold] {kind} ({exe or 'not found'})")
+
+    table = Table(title="VideoFactory Provider Health")
+    table.add_column("Backend")
+    table.add_column("Ready")
+    table.add_column("Detail")
+
+    with StateStore(root / "state.sqlite") as state:
+        orch = build_orchestrator(root, state)
+        for name, prov in orch.providers.items():
+            st = prov.preflight()
+            table.add_row(name, "[green]yes[/green]" if st.ready else "[yellow]no[/yellow]", st.detail)
+        out.print(table)
+
+        breakers = state.list_circuit_breakers()
+        if breakers:
+            out.print("[bold]Circuit Breakers:[/bold]", breakers)
+
+
+@main.command()
+@click.argument("manifest_path", type=click.Path(exists=True, path_type=Path))
+@click.pass_context
+def plan(ctx: click.Context, manifest_path: Path) -> None:
+    """Validate project.yaml, check retiring models, and print the frugal execution plan."""
+    root: Path = ctx.obj["workspace"]
+    out = Console()
+    with StateStore(root / "state.sqlite") as state:
+        orch = build_orchestrator(root, state)
+        manifest = load_manifest(manifest_path)
+        steps = orch.plan(manifest)
+
+    table = Table(title=f"Plan: {manifest.name} (routing_mode={manifest.effective_routing_mode})")
+    table.add_column("Step")
+    table.add_column("ID")
+    table.add_column("Backend")
+    table.add_column("Model")
+    table.add_column("Fallbacks")
+    table.add_column("Tier")
+    table.add_column("Status")
+    for s in steps:
+        status_label = "CACHED" if s.cached else ("PROVISIONAL" if s.provisional else "RUN")
+        fb = ", ".join(s.fallback_models[:2]) + ("..." if len(s.fallback_models) > 2 else "")
+        table.add_row(s.name, s.step_id, s.backend, s.model_id, fb or "-", s.cost_tier, status_label)
+    out.print(table)
+
+
+@main.command()
+@click.argument("manifest_path", type=click.Path(exists=True, path_type=Path))
+@click.pass_context
+def run(ctx: click.Context, manifest_path: Path) -> None:
+    """Execute project.yaml with write-ahead credit safety."""
+    root: Path = ctx.obj["workspace"]
+    out = Console()
+    with StateStore(root / "state.sqlite") as state:
+        orch = build_orchestrator(root, state)
+        manifest = load_manifest(manifest_path)
+        outputs = orch.run(manifest)
+    out.print_json(json.dumps({k: [str(p) for p in v] for k, v in outputs.items()}))
+
+
+@main.command()
+@click.option("--project", default=None, help="Filter by project name.")
+@click.pass_context
+def status(ctx: click.Context, project: str | None) -> None:
+    """Show persisted pipeline steps, budget ledger, and circuit breakers."""
+    root: Path = ctx.obj["workspace"]
+    out = Console()
+    with StateStore(root / "state.sqlite") as state:
+        out.print_json(
+            json.dumps(
+                {
+                    "steps": state.list_steps(project),
+                    "budgets": state.list_budgets(),
+                    "circuit_breakers": state.list_circuit_breakers(),
+                }
+            )
+        )
+
+
+@main.command("reset-step")
+@click.argument("step_id")
+@click.option("--reset-attempts", is_flag=True, help="Also reset paid_attempts counter to 0.")
+@click.pass_context
+def reset_step(ctx: click.Context, step_id: str, reset_attempts: bool) -> None:
+    """Reset a FAILED / NEEDS_HUMAN / BLOCKED step back to PENDING for re-execution."""
+    root: Path = ctx.obj["workspace"]
+    with StateStore(root / "state.sqlite") as state:
+        updated = state.reset_step(step_id, reset_paid_attempts=reset_attempts)
+    if not updated:
+        raise click.ClickException(f"No step found with step_id '{step_id}'.")
+    click.echo(f"Reset step '{step_id}' to PENDING.")
+
+
+@main.group()
+def comfy() -> None:
+    """Inspect local ComfyUI capabilities."""
+
+
+@comfy.command("models")
+@click.option("--folder", default=None, help="Specific model folder (e.g., diffusion_models, loras).")
+def comfy_models(folder: str | None) -> None:
+    """List live ComfyUI GPU stats and installed models."""
+    prov = ComfyUIProvider()
+    st = prov.preflight()
+    click.echo(st.detail)
+    if not st.ready:
+        raise click.ClickException(st.detail)
+    if folder:
+        for item in prov.list_models(folder):
+            click.echo(f"  {item}")
+    else:
+        for f in st.extra.get("model_folders", []):
+            click.echo(f"  {f}")
+
+
+@main.command()
+@click.argument("service", type=click.Choice(["flow", "chatgpt", "gemini", "notebooklm"]))
+@click.option("--account", default="default", help="Account profile label.")
+@click.pass_context
+def login(ctx: click.Context, service: str, account: str) -> None:
+    """Open interactive headed browser login for one isolated service profile."""
+    root: Path = ctx.obj["workspace"]
+    if service == "flow":
+        gflow = default_gflow_exe(root)
+        cmd = [gflow, "auth", "login", "--browser", "chrome"]
+        if account != "default":
+            cmd.extend(["--profile", account])
+        flow_env = {
+            **os.environ,
+            "GFLOW_CLI_TELEMETRY": "0",
+            "GFLOW_CLI_UPDATE_CHECK": "0",
+            "DO_NOT_TRACK": "1",
+        }
+        subprocess.run(cmd, check=True, env=flow_env)
+    elif service == "notebooklm":
+        nlm = default_nlm_exe(root)
+        subprocess.run([nlm, "login"], check=True)
+    elif service == "chatgpt":
+        from .providers.chatgpt_web import ChatGPTWebProvider
+
+        with StateStore(root / "state.sqlite") as state:
+            prov = ChatGPTWebProvider(
+                profile_path=profile_dir(root / "profiles", "chatgpt_web", account),
+                profile_root=root / "profiles",
+                account=account,
+                state_store=state,
+                work_dir=root / "outputs" / "chatgpt_web",
+            )
+            prov.login_interactive()
+    elif service == "gemini":
+        from .providers.gemini_web import GeminiWebProvider
+
+        prov = GeminiWebProvider(
+            profile_path=profile_dir(root / "profiles", "gemini_web", account),
+            profile_root=root / "profiles",
+            account=account,
+            work_dir=root / "outputs" / "gemini_web",
+        )
+        prov.login_interactive()
+
+
+@main.command()
+@click.argument("clips", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
+@click.option("--out", "out_file", required=True, type=click.Path(path_type=Path))
+@click.option("--voiceover", type=click.Path(exists=True, path_type=Path), default=None)
+@click.option("--music", type=click.Path(exists=True, path_type=Path), default=None)
+@click.option("--music-volume", default=0.18, type=float)
+def assemble(
+    clips: tuple[Path, ...],
+    out_file: Path,
+    voiceover: Path | None,
+    music: Path | None,
+    music_volume: float,
+) -> None:
+    """Normalize and assemble clips + audio into one MP4 using FFmpeg."""
+    out = assemble_video(
+        list(clips),
+        out_file,
+        voiceover_path=voiceover,
+        music_path=music,
+        music_volume=music_volume,
+    )
+    click.echo(f"Assembled MP4: {out}")
+
+
+@main.group()
+def breaker() -> None:
+    """Manage safety circuit breakers."""
+
+
+@breaker.command("reset")
+@click.argument("backend")
+@click.pass_context
+def breaker_reset(ctx: click.Context, backend: str) -> None:
+    """Manually re-enable a tripped circuit breaker."""
+    root: Path = ctx.obj["workspace"]
+    with StateStore(root / "state.sqlite") as state:
+        changed = state.reset_circuit_breaker(backend)
+    if not changed:
+        console.print(f"[yellow]No circuit breaker row updated for '{backend}'.[/yellow]")
+    else:
+        click.echo(f"Reset circuit breaker for '{backend}'.")
+
+
+@main.command()
+@click.option("--host", default="127.0.0.1")
+@click.option("--port", default=8765, type=int)
+@click.pass_context
+def studio(ctx: click.Context, host: str, port: int) -> None:
+    """Launch the VideoFactory local FastAPI dashboard."""
+    root: Path = ctx.obj["workspace"]
+    app = create_app(root)
+    console.print(f"VideoFactory Studio running at http://{host}:{port} (X-VF-Token={app.state.token})")
+    uvicorn.run(app, host=host, port=port)
+
+
+@main.command()
+@click.pass_context
+def mcp(ctx: click.Context) -> None:
+    """Run the unified VideoFactory stdio MCP server."""
+    run_mcp(ctx.obj["workspace"])

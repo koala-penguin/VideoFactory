@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "videofactory"
+version = "0.1.0"
+description = "Frugal multi-backend AI video production factory (ComfyUI + Google Flow + Gemini Web + ChatGPT Web CHAT-only + NotebookLM + FFmpeg)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "click>=8.1.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.0.0",
+    "pyyaml>=6.0",
+    "rich>=13.7.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.34.0",
+    "mcp>=2.0.0,<3.0.0",
+    "playwright>=1.61.0,<1.62.0",
+    "pillow>=13.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+flow = [
+    "gflow-cli>=0.107.0,<0.200",
+]
+
+[project.scripts]
+vf = "videofactory.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+videofactory = ["config/*.yaml", "workflows/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,46 @@
+name: cloud_first_smoke_test
+account: default
+routing_mode: cloud_first
+
+daily_budgets:
+  flow:
+    max_attempts: 5
+    max_credits: 40.0
+  chatgpt_web:
+    max_attempts: 5
+    max_credits: 0.0
+  gemini_web:
+    max_attempts: 5
+    max_credits: 100.0
+
+steps:
+  - name: hero_keyframe
+    type: image.generate
+    backend: auto
+    prompt: "Cinematic wide shot of a serene futuristic harbor at golden sunrise, calm water reflecting warm sky, atmospheric mist, ultra detailed 16:9"
+    params:
+      aspect: "16:9"
+
+  - name: hero_clip
+    type: video.generate
+    backend: auto
+    prompt: >
+      Slow smooth aerial glide forward over the sunlit futuristic harbor as gentle ripples shimmer across the water.
+      Audio: Calm narrator voice says: "Dawn breaks over a quiet futuristic harbor as golden sunlight ripples across the water."
+      Gentle harbor waves and soft morning breeze.
+    inputs:
+      image: step:hero_keyframe
+    params:
+      aspect: "16:9"
+      max_credits: 30
+
+  - name: final_mp4
+    type: video.assemble
+    backend: auto
+    inputs:
+      clips:
+        - step:hero_clip
+    params:
+      width: 1920
+      height: 1080
+      fps: 30
