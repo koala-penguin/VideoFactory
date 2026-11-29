@@ -2,7 +2,7 @@
 
 **Frugal, multi-backend AI video production. Cloud-first, local-fallback, credit-safe.**
 
-VideoFactory turns a declarative YAML pipeline into a finished 1080p video with consistent characters, native 48 kHz speech/SFX, and FFmpeg assembly.
+**No reference images, no editing timeline, no GPU required.** Just describe your story in plain text (or ask your AI agent via MCP) and get a finished 1080p MP4 with consistent characters and native 48 kHz speech/SFX.
 
 [![CI](https://github.com/koala-penguin/VideoFactory/actions/workflows/ci.yml/badge.svg)](https://github.com/koala-penguin/VideoFactory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -12,7 +12,7 @@ VideoFactory turns a declarative YAML pipeline into a finished 1080p video with 
 
 - **Crash mid-render?** Resume cleanly without double-charging credits.
 - **Hit a quota or policy block?** Automatically falls back across cloud providers and down to local ComfyUI.
-- **Keep characters consistent?** Enforces a text-free multi-angle character sheet before any motion shot.
+- **Zero reference images to prepare.** Just describe your characters in text — VideoFactory automatically generates internal consistency sheets behind the scenes so faces and outfits stay locked across every cut.
 
 **One pipeline, three interfaces:** `vf` CLI · `vf mcp` (MCP server) · `vf studio` (local FastAPI UI).
 
@@ -20,33 +20,39 @@ VideoFactory turns a declarative YAML pipeline into a finished 1080p video with 
 
 ## Visual Showcase
 
-![Three Kingdoms Lianhuanji Multi-Character Showcase](docs/media/lianhuanji_showcase.jpg)
+![Three Kingdoms Lianhuanji 1080p Film Showcase](docs/media/lianhuanji_showcase.jpg)
 
-> **Three Kingdoms: The Chain Stratagem (*Lianhuanji*)** · 4 fictional character sheets (`0` video credits) + 11 cuts (`264` Flow credits) · **`88.49s`** · **`1920×1080` H.264 30fps** · **`48 kHz` stereo native classical Mandarin dialogue/SFX + burned-in Korean subtitles** · **[▶ Download full 1080p demo MP4](https://github.com/koala-penguin/VideoFactory/releases/download/v0.1.0/lianhuanji_demo_1080p_kr_sub.mp4)**
+> **Three Kingdoms: The Chain Stratagem (*Lianhuanji*)** · **Text prompt only (0 uploaded images)** · 11 cuts · **`88.49s`** · **`1920×1080` H.264 30fps** · **`48 kHz` native Mandarin dialogue/SFX + subtitles** · **`264` Flow credits total** · **[▶ Download full 1080p demo MP4](https://github.com/koala-penguin/VideoFactory/releases/download/v0.1.0/lianhuanji_demo_1080p_kr_sub.mp4)**
 
 <details>
 <summary>More Showcase: Eclipse Zero (Sci-Fi Single-Hero Teaser · 24.15s)</summary>
 
-![VideoFactory Character Consistency Showcase](docs/media/eclipse_zero_showcase.jpg)
+![Eclipse Zero 1080p Sci-Fi Teaser Showcase](docs/media/eclipse_zero_showcase.jpg)
 
-> **100% fictional AI character demo** · Generated via `vf` pipeline · **`24.15s`** · **`1920×1080` H.264 30fps** · **`48 kHz` stereo native speech/SFX** · **`0` image credits + `72` video credits across 3 cuts** · **[▶ Download 1080p demo MP4](https://github.com/koala-penguin/VideoFactory/releases/download/v0.1.0/eclipse_zero_demo_1080p.mp4)** · **[All `v0.1.0` Release assets](https://github.com/koala-penguin/VideoFactory/releases/tag/v0.1.0)**
+> **Text prompt only (0 uploaded images)** · 3 cuts · **`24.15s`** · **`1920×1080` H.264 30fps** · **`48 kHz` native English dialogue/SFX** · **`72` Flow credits total** · **[▶ Download 1080p demo MP4](https://github.com/koala-penguin/VideoFactory/releases/download/v0.1.0/eclipse_zero_demo_1080p.mp4)** · **[All `v0.1.0` Release assets](https://github.com/koala-penguin/VideoFactory/releases/tag/v0.1.0)**
 
 </details>
 
-Here is the core 20-line YAML pattern behind character-consistent multi-cut pipelines:
+### How Easy Is It?
+
+- **Just ask your AI agent (MCP):** Connect `vf mcp` to Claude, Codex, Cursor, or Antigravity and say *"Make a 3-cut cinematic video about a courier in neon rain"* — it writes the text manifest and renders the finished MP4 automatically.
+- **Or run one command:** `vf run examples/character_video_template.yaml` — plain text in, finished 1080p MP4 out. VideoFactory automatically handles internal character sheets (`0` video credits), multi-cut rendering, provider fallback, and 48 kHz FFmpeg assembly.
+
+<details>
+<summary>Peek under the hood: the 20-line text-only YAML (no images to upload)</summary>
 
 ```yaml
 name: character_video_template
 routing_mode: cloud_first
 
 steps:
-  - name: hero_profile_sheet        # Step 1: 0-video-credit multi-angle character sheet
+  - name: hero_profile_sheet        # Auto-generated from text by VideoFactory (0 video credits)
     type: character.profile
     backend: auto
     prompt: "Original fictional character: young warrior maiden in emerald silk gown"
     params: { aspect: "16:9" }
 
-  - name: hero_action_clip          # Step 2: Animate with profile sheet ref + native voice
+  - name: hero_action_clip          # Animates character automatically with native voice/SFX
     type: video.generate
     has_character: true
     inputs: { refs: [step:hero_profile_sheet] }
@@ -55,11 +61,13 @@ steps:
       Audio: Calm voice says: "Every detail moves in unbroken grace."
     params: { aspect: "16:9", max_credits: 25 }
 
-  - name: final_mp4                 # Step 3: 1080p 48 kHz FFmpeg assembly
+  - name: final_mp4                 # Automatic 1080p 48 kHz FFmpeg assembly
     type: video.assemble
     inputs: { clips: [step:hero_action_clip] }
     params: { width: 1920, height: 1080, fps: 30 }
 ```
+
+</details>
 
 ---
 
