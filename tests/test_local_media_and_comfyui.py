@@ -7,16 +7,83 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from videofactory.cli import main as vf_cli
 from videofactory.providers.base import ErrorClass, ProviderError, RemoteRef, StepSpec
 from videofactory.providers.comfyui import ComfyUIProvider
-from videofactory.providers.local_media import assemble_video, find_ffmpeg_bin, verify_media
+from videofactory.providers.local_media import (
+    assemble_video,
+    find_ffmpeg_bin,
+    generate_synthetic_clip,
+    verify_media,
+)
 from videofactory.studio import create_app
+
+
+def _ffprobe_streams(path: Path) -> list[dict]:
+    ffprobe = find_ffmpeg_bin("ffprobe")
+    proc = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height,sample_rate,channels",
+         "-show_entries", "format=duration", "-of", "json", str(path)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    data = json.loads(proc.stdout)
+    return data.get("streams") or [], float(data.get("format", {}).get("duration") or 0.0)
+
+
+def test_generate_synthetic_clip_offline_1080p_48khz(tmp_path: Path) -> None:
+    out = tmp_path / "synth.mp4"
+    result = generate_synthetic_clip(out, duration=1.0)
+    assert result.is_file()
+    info = verify_media(result)
+    assert info["kind"] == "av"
+    assert info["has_audio"] is True
+    streams, duration = _ffprobe_streams(result)
+    video = [s for s in streams if s["codec_type"] == "video"]
+    audio = [s for s in streams if s["codec_type"] == "audio"]
+    assert len(video) == 1 and video[0]["width"] == 1920 and video[0]["height"] == 1080
+    assert len(audio) == 1 and audio[0]["sample_rate"] == "48000" and audio[0]["channels"] == 2
+    assert 0.9 <= duration <= 1.2
+
+    with pytest.raises(ValueError):
+        generate_synthetic_clip(tmp_path / "bad.mp4", source="not-a-source")
+    with pytest.raises(ValueError):
+        generate_synthetic_clip(tmp_path / "bad.mp4", duration=0)
+
+
+def test_vf_run_hello_offline_end_to_end(tmp_path: Path) -> None:
+    example = Path(__file__).resolve().parent.parent / "examples" / "hello_offline.yaml"
+    assert example.is_file()
+    runner = CliRunner()
+    started = time.monotonic()
+    result = runner.invoke(vf_cli, ["--workspace", str(tmp_path), "run", str(example)])
+    elapsed = time.monotonic() - started
+    assert result.exit_code == 0, result.output
+    assert elapsed < 10, f"hello_offline took {elapsed:.1f}s, over the 10s offline-demo budget"
+    outputs = json.loads(result.output)
+    final_paths = outputs["final_mp4"]
+    assert len(final_paths) == 1
+    final = Path(final_paths[0])
+    assert final.is_file()
+    info = verify_media(final)
+    assert info["kind"] == "av"
+    assert info["has_audio"] is True
+    streams, duration = _ffprobe_streams(final)
+    video = [s for s in streams if s["codec_type"] == "video"]
+    audio = [s for s in streams if s["codec_type"] == "audio"]
+    assert len(video) == 1 and video[0]["width"] == 1920 and video[0]["height"] == 1080
+    assert len(audio) == 1 and audio[0]["sample_rate"] == "48000"
+    assert 2.5 <= duration <= 3.5
 
 
 def test_real_ffmpeg_assemble_and_ffprobe_verify(tmp_path: Path) -> None:
