@@ -1,0 +1,34 @@
+# Zero-login offline demo: synthetic FFmpeg media only — no browser logins,
+# no network calls, no paid/cloud credits, no GPU. Clone and run:
+#   vf run examples/hello_offline.yaml
+name: hello_offline
+account: default
+routing_mode: local_first
+
+steps:
+  # Synthetic 1080p clip (SMPTE color bars + 48 kHz sine tone), made locally.
+  # smptebars is the demo default because it encodes fast enough to keep the
+  # whole run under 10 seconds on a modest CPU; testsrc2/testsrc are available
+  # via the `source` param when the 10s budget does not matter.
+  - name: hello_clip
+    type: media.synthetic
+    backend: local
+    prompt: "Hello from VideoFactory — synthetic offline demo clip"
+    params:
+      duration: 3
+      width: 1920
+      height: 1080
+      fps: 30
+      source: smptebars
+      frequency: 440
+
+  - name: final_mp4
+    type: video.assemble
+    backend: local
+    inputs:
+      clips:
+        - step:hello_clip
+    params:
+      width: 1920
+      height: 1080
+      fps: 30

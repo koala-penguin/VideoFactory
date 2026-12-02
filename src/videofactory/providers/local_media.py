@@ -92,6 +92,86 @@ _EDGE_TTS_BAN_MSG = (
     "MiniMax-H3) or use a local ComfyUI neural voice workflow (VibeVoice / SoulX-Podcast)."
 )
 
+# FFmpeg lavfi video sources allowed for synthetic clips. Kept as an allowlist so a
+# manifest param can never inject an arbitrary lavfi filter graph.
+_SYNTHETIC_SOURCES: dict[str, str] = {
+    "testsrc2": "testsrc2",
+    "testsrc": "testsrc",
+    "smptebars": "smptebars",
+}
+
+
+def generate_synthetic_clip(
+    out_path: Path,
+    *,
+    duration: float = 3.0,
+    width: int = 1920,
+    height: int = 1080,
+    fps: int = 30,
+    source: str = "testsrc2",
+    frequency: float = 440.0,
+) -> Path:
+    """Generate a short synthetic clip with FFmpeg lavfi sources, fully offline.
+
+    Video comes from a test-pattern source (``testsrc2`` by default) and audio from a
+    sine tone, mixed to 48 kHz stereo AAC — the same shape as a real clip, so the
+    offline demo exercises the whole ``vf run`` path (routing, local steps, assembly)
+    with zero logins, zero network calls, and zero credits.
+    """
+    if source not in _SYNTHETIC_SOURCES:
+        raise ValueError(
+            f"Unknown synthetic source '{source}' (allowed: {', '.join(sorted(_SYNTHETIC_SOURCES))})"
+        )
+    if not 0 < float(duration) <= 30:
+        raise ValueError(f"Synthetic clip duration must be in (0, 30] seconds, got {duration}")
+    if int(width) <= 0 or int(height) <= 0 or int(fps) <= 0:
+        raise ValueError(f"Synthetic clip needs positive width/height/fps, got {width}x{height}@{fps}")
+    if not 20.0 <= float(frequency) <= 20000.0:
+        raise ValueError(f"Synthetic tone frequency must be in [20, 20000] Hz, got {frequency}")
+
+    ffmpeg = find_ffmpeg_bin("ffmpeg")
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    dur = f"{float(duration):g}"
+    cmd = [
+        ffmpeg,
+        "-nostdin",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        f"{_SYNTHETIC_SOURCES[source]}=size={int(width)}x{int(height)}:rate={int(fps)}:duration={dur}",
+        "-f",
+        "lavfi",
+        "-i",
+        f"sine=frequency={float(frequency):g}:sample_rate=48000:duration={dur}",
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-shortest",
+        str(out),
+    ]
+    _run_ffmpeg(cmd, context_label="synthetic clip")
+    verify_media(out)
+    return out
+
 
 async def generate_tts_async(
     text: str,

@@ -91,6 +91,13 @@ models:
     cost_tier: TIER_0_LOCAL_FREE
     cost_class: free
 
+  local:ffmpeg-synthetic:
+    backend: local
+    task_types: ["media.synthetic"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Synthetic FFmpeg lavfi test clip (test pattern + 48 kHz sine tone); zero logins, zero network"
+
   # --- Tier 1: Cloud Web Quotas ---
   flow:nano2:
     backend: flow
@@ -271,6 +278,8 @@ cloud_first_routing:
     default: ["comfyui:vibevoice", "comfyui:soulx-podcast"]
   video.assemble:
     default: ["local:ffmpeg-assemble"]
+  media.synthetic:
+    default: ["local:ffmpeg-synthetic"]
   # Research & NotebookLM studio
   research.script:
     default: ["notebooklm:research"]
@@ -306,6 +315,8 @@ local_first_routing:
     default: ["comfyui:vibevoice", "comfyui:soulx-podcast"]
   video.assemble:
     default: ["local:ffmpeg-assemble"]
+  media.synthetic:
+    default: ["local:ffmpeg-synthetic"]
   research.script:
     default: ["notebooklm:research"]
   audio.overview:

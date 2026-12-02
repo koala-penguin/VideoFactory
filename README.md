@@ -162,6 +162,20 @@ Example `vf plan` output:
 └────────────┴──────────┴─────────┴───────────────┴──────────────────────────────┴────────┘
 ```
 
+### Offline Demo (Zero Accounts Needed)
+
+Render a real 1080p MP4 end-to-end with synthetic FFmpeg media — no logins,
+no network, no credits, no GPU:
+
+```bash
+vf run examples/hello_offline.yaml   # ~7s; prints the finished MP4 path
+```
+
+The demo generates a 3-second 1080p clip (SMPTE bars + 48 kHz tone) with the
+new `media.synthetic` local step and assembles it with `video.assemble`. It
+exercises the whole `vf run` path — routing, local steps, assembly — so it is
+also the fastest way to smoke-test a fresh checkout.
+
 ### Render a Video (Requires 1+ Configured Backend)
 
 ```bash
@@ -226,7 +240,7 @@ Then register models in [`src/videofactory/config/models.yaml`](src/videofactory
 ### Open-Source Roadmap
 
 - [ ] **Official Free-Tier & Web Video Providers `help wanted`**: Kling AI, Hailuo / MiniMax, Pika, Runway, Luma Dream Machine, PixVerse, Vidu, Wan 2.2 / 2.6, HunyuanVideo / SkyReels, Fal/Replicate open-weight adapters
-- [ ] **No-Login Offline Demo (`examples/hello_offline.yaml`) `good first issue`**: End-to-end FFmpeg + synthetic media runnable with zero browser logins
+- [x] **No-Login Offline Demo (`examples/hello_offline.yaml`) `good first issue`**: End-to-end FFmpeg + synthetic media runnable with zero browser logins
 - [ ] **ComfyUI Open-Weight Workflow Pack `help wanted`**: Ready-to-drop Wan 2.2 / HunyuanVideo / LTX-2.5 / MiniMax-H3 JSONs + automatic VRAM tiering (`8/12/16/24 GB+`)
 - [ ] **Multi-Language Subtitle Engine (`vf subtitle`) `help wanted`**: Built-in `.srt`/`.ass` timing, location titles, and FFmpeg hard-burn CLI
 - [ ] **Provider Plugin SDK `help wanted`**: Entry-point plugin discovery (`videofactory.providers`) + PyPI distribution (`pipx install videofactory`)

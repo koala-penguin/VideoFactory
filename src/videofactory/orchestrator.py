@@ -21,7 +21,7 @@ from .manifest import (
 )
 from .models import ModelRegistry, ModelSpec
 from .providers.base import ErrorClass, Provider, ProviderError, RemoteRef, StepSpec
-from .providers.local_media import assemble_video, verify_media
+from .providers.local_media import assemble_video, generate_synthetic_clip, verify_media
 from .state import INFLIGHT_STATES, AssetStore, StateStore, StepState, compute_step_id
 
 
@@ -829,6 +829,18 @@ class Orchestrator:
     def _run_local_step(self, step: StepSpec) -> list[Path]:
         out_dir = self.root / "outputs" / "local"
         out_dir.mkdir(parents=True, exist_ok=True)
+        if step.step_type == "media.synthetic":
+            out = out_dir / f"{step.step_id}_{step.name}.mp4"
+            generate_synthetic_clip(
+                out,
+                duration=float(step.params.get("duration", 3.0)),
+                width=int(step.params.get("width", 1920)),
+                height=int(step.params.get("height", 1080)),
+                fps=int(step.params.get("fps", 30)),
+                source=str(step.params.get("source", "testsrc2")),
+                frequency=float(step.params.get("frequency", 440.0)),
+            )
+            return [out]
         if step.step_type == "video.assemble":
             clips_raw = step.inputs.get("clips") or []
             clips = [Path(c) for c in clips_raw]
