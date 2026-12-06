@@ -265,6 +265,56 @@ def studio(ctx: click.Context, host: str, port: int) -> None:
     uvicorn.run(app, host=host, port=port)
 
 
+@main.command("flow-image")
+@click.option("--prompt", required=True, type=str, help="Image generation prompt.")
+@click.option("--model", default="flow:nano-pro", type=str, help="Flow image model (flow:nano-pro, flow:nano2, flow:nano2-lite).")
+@click.option("--aspect", default="16:9", type=str, help="Aspect ratio (16:9, 9:16, 1:1, 4:3, 3:4).")
+@click.option("--ref", "refs", multiple=True, type=str, help="Reference image path (repeatable).")
+@click.option("--out-file", default=None, type=str, help="Optional destination path to copy the generated image.")
+@click.option("--character-profile", is_flag=True, default=False, help="Generate a 4-panel character turnaround reference sheet.")
+@click.option("--allow-fallback", is_flag=True, default=False, help="Allow fallback to other image backends if Flow fails.")
+@click.option("--seed", default=0, type=int, help="Cache variation seed (0 shares default SHA-256 cache).")
+@click.option("--account", default="default", type=str, help="Flow account profile name.")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Emit machine-readable JSON to stdout.")
+@click.pass_context
+def flow_image(
+    ctx: click.Context,
+    prompt: str,
+    model: str,
+    aspect: str,
+    refs: tuple[str, ...],
+    out_file: str | None,
+    character_profile: bool,
+    allow_fallback: bool,
+    seed: int,
+    account: str,
+    as_json: bool,
+) -> None:
+    """Generate a 0-credit image or character sheet via Google Flow."""
+    import json as _json
+
+    from .flow_image import run_flow_image
+
+    root: Path = ctx.obj["workspace"]
+    payload = run_flow_image(
+        root,
+        prompt=prompt,
+        model=model,
+        aspect=aspect,
+        reference_images=list(refs) if refs else None,
+        out_file=out_file,
+        character_profile=character_profile,
+        allow_fallback=allow_fallback,
+        account=account,
+        seed=seed,
+    )
+    if as_json:
+        click.echo(_json.dumps(payload, indent=2))
+    else:
+        target = payload.get("out_file") or (payload["files"][0] if payload["files"] else "")
+        click.echo(f"Flow image ({payload['model']}, {payload['aspect']}, 0 credits): {target}")
+
+
 @main.command()
 @click.pass_context
 def mcp(ctx: click.Context) -> None:

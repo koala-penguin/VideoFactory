@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from videofactory.providers.base import ErrorClass
 from videofactory.providers.gemini_web import (
     GeminiWebProvider,
     SIGNED_IN_MARKER,
@@ -147,3 +148,205 @@ def test_download_media_supports_blob_urls(tmp_path: Path) -> None:
     assert len(saved) == 1
     assert saved[0].suffix == ".png"
     assert saved[0].read_bytes() == png_bytes
+
+
+def test_classify_no_media_error() -> None:
+    assert GeminiWebProvider._classify_no_media_error(
+        "You have reached your video generation limit. Try again later.", "video"
+    ) == (ErrorClass.QUOTA, "no")
+    assert GeminiWebProvider._classify_no_media_error(
+        "I'm sorry, I'm experiencing unusually high traffic right now generating videos and am at full capacity. Please try again later.",
+        "video",
+    ) == (ErrorClass.QUOTA, "no")
+    assert GeminiWebProvider._classify_no_media_error(
+        "I can't generate videos depicting that request.", "video"
+    ) == (ErrorClass.POLICY, "no")
+    assert GeminiWebProvider._classify_no_media_error(
+        "Gemini said I seem to be encountering an error. Can I try something else for you?",
+        "video",
+    ) == (ErrorClass.PRE_SUBMIT, "no")
+    assert GeminiWebProvider._classify_no_media_error(
+        "Gemini said I'm having a hard time fulfilling your request. Can I help you with something else instead?",
+        "video",
+    ) == (ErrorClass.PRE_SUBMIT, "no")
+    assert GeminiWebProvider._classify_no_media_error(
+        "Gemini said Sorry, something went wrong. Please try your request again.",
+        "video",
+    ) == (ErrorClass.PRE_SUBMIT, "no")
+    assert GeminiWebProvider._classify_no_media_error(
+        "Gemini said I encountered an error doing what you asked. Could you try again?",
+        "video",
+    ) == (ErrorClass.PRE_SUBMIT, "no")
+    assert GeminiWebProvider._classify_no_media_error(
+        "Here is an unrelated text summary.", "video"
+    ) == (ErrorClass.POST_SUBMIT, "maybe")
+    assert GeminiWebProvider._classify_no_media_error(
+        "Here is an unrelated text summary.", "image"
+    ) == (ErrorClass.POST_SUBMIT, "no")
+
+
+def test_select_media_prefers_expected_kind() -> None:
+    media = [
+        {"kind": "image", "src": "https://example.com/thumb.jpg"},
+        {"kind": "video", "src": "https://example.com/out.mp4"},
+    ]
+    assert GeminiWebProvider._select_media(media, "video") == [
+        {"kind": "video", "src": "https://example.com/out.mp4"}
+    ]
+    assert GeminiWebProvider._select_media([media[0]], "video") == [media[0]]
+
+
+def test_wait_for_answer_video_progress_and_error_exit() -> None:
+    class _EmptyLocator:
+        async def count(self) -> int:
+            return 0
+
+    class _ScriptedPage:
+        def __init__(self, states: list[dict]) -> None:
+            self._states = states
+            self._idx = 0
+
+        async def evaluate(self, _script: str) -> dict:
+            val = self._states[min(self._idx, len(self._states) - 1)]
+            self._idx += 1
+            return val
+
+        def locator(self, _sel: str) -> _EmptyLocator:
+            return _EmptyLocator()
+
+        async def wait_for_timeout(self, _ms: int) -> None:
+            return None
+
+    # 1) Keeps waiting during "I'm generating your video. This could take a few minutes..."
+    #    then completes cleanly after <video> appears.
+    page_ok = _ScriptedPage(
+        [
+            {"count": 0, "text": "", "media": []},
+            {
+                "count": 1,
+                "text": "I'm generating your video. This could take a few minutes, so check back to see when your video is ready.",
+                "media": [],
+            },
+            {
+                "count": 1,
+                "text": "I'm generating your video. This could take a few minutes, so check back to see when your video is ready.",
+                "media": [],
+            },
+            {
+                "count": 1,
+                "text": "Your video is ready!",
+                "media": [{"kind": "video", "src": "https://example.com/v.mp4"}],
+            },
+            {
+                "count": 1,
+                "text": "Your video is ready!",
+                "media": [{"kind": "video", "src": "https://example.com/v.mp4"}],
+            },
+        ]
+    )
+    res_ok = asyncio.run(
+        GeminiWebProvider._wait_for_answer(page_ok, 0, 30, expected_kind="video")
+    )
+    assert res_ok["done"] is True
+    assert res_ok["media"][0]["kind"] == "video"
+
+    # 2) Stops cleanly when Gemini replies with transient UI error instead of hanging.
+    err_state = {
+        "count": 1,
+        "text": "I seem to be encountering an error. Can I try something else for you?",
+        "media": [],
+    }
+    page_err = _ScriptedPage([{"count": 0, "text": "", "media": []}, err_state, err_state, err_state])
+    res_err = asyncio.run(
+        GeminiWebProvider._wait_for_answer(page_err, 0, 30, expected_kind="video")
+    )
+    assert res_err["done"] is True
+    assert "encountering an error" in res_err["text"]
+
+    # 3) Stops cleanly when Gemini replies with "having a hard time fulfilling your request".
+    hard_state = {
+        "count": 1,
+        "text": "I'm having a hard time fulfilling your request. Can I help you with something else instead?",
+        "media": [],
+    }
+    page_hard = _ScriptedPage([{"count": 0, "text": "", "media": []}, hard_state, hard_state, hard_state])
+    res_hard = asyncio.run(
+        GeminiWebProvider._wait_for_answer(page_hard, 0, 30, expected_kind="video")
+    )
+    assert res_hard["done"] is True
+    assert "having a hard time" in res_hard["text"]
+
+
+def test_ensure_model_mode_switches_to_auto() -> None:
+    class _FakeLoc:
+        def __init__(self, page: "_FakeModePage", kind: str) -> None:
+            self._page = page
+            self._kind = kind
+
+        @property
+        def first(self) -> "_FakeLoc":
+            return self
+
+        def filter(self, **_kwargs) -> "_FakeLoc":
+            return self
+
+        async def count(self) -> int:
+            if self._kind == "picker":
+                return 1
+            if self._kind == "item":
+                return 1 if self._page.menu_open else 0
+            return 0
+
+        async def inner_text(self) -> str:
+            return self._page.mode
+
+        async def click(self) -> None:
+            if self._kind == "picker":
+                self._page.menu_open = True
+            elif self._kind == "item":
+                self._page.mode = "Auto"
+                self._page.menu_open = False
+
+    class _FakeModePage:
+        def __init__(self) -> None:
+            self.mode = "Neon"
+            self.menu_open = False
+
+        def locator(self, sel: str) -> _FakeLoc:
+            if "mode picker" in sel:
+                return _FakeLoc(self, "picker")
+            if "menuitemradio" in sel:
+                return _FakeLoc(self, "item")
+            return _FakeLoc(self, "other")
+
+        async def wait_for_timeout(self, _ms: int) -> None:
+            return None
+
+    prov = GeminiWebProvider()
+    fake = _FakeModePage()
+    asyncio.run(prov._ensure_model_mode(fake, "Auto"))
+    assert fake.mode == "Auto"
+    assert fake.menu_open is False
+
+
+def test_retryable_in_session_reply_and_lot_of_requests() -> None:
+    assert GeminiWebProvider._is_retryable_in_session_reply(
+        "I'm sorry, I'm experiencing unusually high traffic right now generating videos and am at full capacity."
+    )
+    assert GeminiWebProvider._is_retryable_in_session_reply(
+        "I couldn't do that because I'm getting a lot of requests right now. Please try again later."
+    )
+    assert GeminiWebProvider._is_retryable_in_session_reply(
+        "I'm having a hard time fulfilling your request. Can I try something else?"
+    )
+    assert not GeminiWebProvider._is_retryable_in_session_reply(
+        "You have reached your daily limit for video generation."
+    )
+    cls, charged = GeminiWebProvider._classify_no_media_error(
+        "I couldn't do that because I'm getting a lot of requests right now.",
+        "video",
+    )
+    assert cls == ErrorClass.QUOTA
+    assert charged == "no"
+
+

@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to **VideoFactory** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- **Standalone 0-Credit Google Flow Image Tool (`vf_flow_image` MCP & `vf flow-image` CLI)**:
+  - Shared `run_flow_image()` helper in `src/videofactory/flow_image.py` supporting `flow:nano-pro`, `flow:nano2`, and `flow:nano2-lite` (t2i and multi-reference i2i), `character_profile=True` 4-panel turnaround framing, `seed` cache control (`seed=0` shares the default SHA-256 cache), optional `out_file` copy, and strict `allow_fallback=False` / `max_credits=0.0` defaults so Gemini app quota and paid Flow video credits are never touched.
+  - Unit tests in `tests/test_mcp_flow_image.py` and `tests/test_comfy_flow_node.py`.
+- **Zero-Dependency ComfyUI Custom Node (`comfyui_nodes/comfyui-videofactory-flow`)**:
+  - Exposes `VideoFactory Flow Image (0 Credits)` (`VideoFactoryFlowImage`) inside ComfyUI GUI without installing extra packages into ComfyUI's Python environment. Invokes VideoFactory's isolated `.venv` CLI (`vf flow-image`) with telemetry disabled, deterministically hashes connected ComfyUI `IMAGE` reference tensors, and reuses VideoFactory's SHA-256 asset cache.
+- **Non-API ComfyUI GUI Workflow Pack (`workflows/`)**:
+  - 5 ready-to-drop ComfyUI GUI workflows chaining **Stage 1 (Flow 0-credit 4-panel Character Sheet)** -> **Stage 2 (Flow 0-credit Opening Keyframe / Scene Ref)** -> **Stage 3 (Local ComfyUI Video + Native Stereo Audio)**, each with an embedded copy-paste cinema prompt & film-tone guide (`MarkdownNote`):
+    - `VideoFactory_Flow_RefSheet_to_MiniMax_H3_8Step.json` (MiniMax-H3 FL2VA 8-Step Turbo)
+    - `VideoFactory_Flow_RefSheet_to_MiniMax_H3_FL2VA_4Step.json` (MiniMax-H3 FL2VA 4-Step Turbo v1.3)
+    - `VideoFactory_Flow_RefSheet_to_MiniMax_H3_Ref2VA_8Step.json` (MiniMax-H3 Tiny 17B Ref2VA 8-Step Turbo)
+    - `VideoFactory_Flow_RefSheet_to_MiniMax_H3_Singularity_Ref2VA.json` (MiniMax-H3 Singularity v1.3 Ref2VA)
+    - `VideoFactory_Flow_RefSheet_to_LTX25_I2V_2Stage.json` (LTX-2.5 22B Distilled 2-Stage x2 Spatial Latent Upscale + Native Audio)
+- **Multi-Agent Support & Documentation**:
+  - Added `CLAUDE.md` (`@AGENTS.md` bridge) for Claude Code workspace rule inheritance.
+  - Added portable open-source setup guide [docs/MULTI_AGENT_AND_COMFYUI.md](docs/MULTI_AGENT_AND_COMFYUI.md) covering Antigravity, Claude Code, OpenAI Codex, all 10 MCP tools, and ComfyUI custom node + workflow installation.
+
+### Changed & Fixed
+- **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.
+- **Gemini Web Provider Resilience**: Improved `src/videofactory/providers/gemini_web.py` with same-session `"try again"` recovery and media capture hardening, plus expanded unit test coverage in `tests/test_gemini_web.py`.
+- **Privacy Hygiene**: Added personal local-only documentation exclusions to `.gitignore` and removed machine-specific hardcoded paths from tracked repository workflows, custom node defaults, skills, and tests.
+
+## [0.1.0] - 2026-11-27
+
+### Added
+- Initial open-source release of **VideoFactory** (`vf` CLI, `vf mcp` stdio MCP server, `vf studio` local FastAPI UI).
+- **Cloud-First Router & Local ComfyUI Fallback**: Automatic routing across Google Flow (`flow:nano-pro`, `flow:nano2`, `flow:omni-1.2`, `flow:veo-lite`), Gemini Web (`gemini_web`), ChatGPT Web (`chatgpt_web` with `ChatGPTGuard` CHAT-only isolation), NotebookLM (`notebooklm`), and local ComfyUI (`comfyui:ltx-2.5`, `comfyui:minimax-h3`, `4x-ultrasharp`).
+- **Credit-Safe Execution Engine**: SQLite WAL ledger (`state.sqlite`), write-ahead `SUBMIT_INTENT` + `UNKNOWN_SUBMIT` crash reconciliation, deterministic SHA-256 content-addressed cache (`assets/sha256/`), per-backend daily budgets, persistent circuit breakers, and single-lane `ProfileLock` concurrency guards.
+- **Character Profile-Sheet-First & Native 48 kHz Audio-First**: Automatic 4-panel turnaround framing + explicit fictional-character declarations (`character.profile`), permanent `edge-tts` ban, and FFmpeg 48 kHz stereo assembly (`local_media.py`).
+- **Documentation & Showcases**: Visual 1080p showcases (*Three Kingdoms: Lianhuanji* & *Eclipse Zero*), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [PRODUCTION_RULES.md](PRODUCTION_RULES.md), [AGENTS.md](AGENTS.md), and built-in skills under `.agents/skills/`.

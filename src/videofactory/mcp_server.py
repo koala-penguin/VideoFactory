@@ -12,6 +12,7 @@ from mcp.server.mcpserver import MCPServer
 
 from . import __version__
 from .browser_guard import profile_dir
+from .flow_image import run_flow_image
 from .manifest import DailyBudgetConfig, ProjectManifest, StepManifest, load_manifest
 from .orchestrator import Orchestrator
 from .providers.base import Provider
@@ -265,6 +266,42 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                     {"files": [str(p) for p in outputs.get(f"gemini_{tool}", [])]},
                     indent=2,
                 )
+
+        return await anyio.to_thread.run_sync(_sync)
+
+    @server.tool()
+    async def vf_flow_image(
+        prompt: str,
+        model: str = "flow:nano-pro",
+        aspect: str = "16:9",
+        reference_images: list[str] | None = None,
+        out_file: str | None = None,
+        character_profile: bool = False,
+        allow_fallback: bool = False,
+        account: str = "default",
+        seed: int = 0,
+    ) -> str:
+        """Generate an image via Google Flow (0 credits, separate from Gemini app quota) through Orchestrator.
+
+        Supports text-to-image and multi-reference image-to-image (up to 10 refs on
+        flow:nano-pro / flow:nano2, up to 3 on flow:nano2-lite).
+        """
+
+        def _sync() -> str:
+            payload = run_flow_image(
+                root,
+                prompt=prompt,
+                model=model,
+                aspect=aspect,
+                reference_images=reference_images,
+                out_file=out_file,
+                character_profile=character_profile,
+                allow_fallback=allow_fallback,
+                account=account,
+                seed=seed,
+                orchestrator_builder=build_orchestrator,
+            )
+            return json.dumps(payload, indent=2)
 
         return await anyio.to_thread.run_sync(_sync)
 

@@ -45,3 +45,10 @@ Assets ingested into `assets/sha256/<prefix>/<hash>.<ext>` are written atomicall
 `src/videofactory/providers/local_media.py` normalizes each generated video clip via FFmpeg (`1920x1080` or target resolution, constant frame rate, `yuv420p`, `48000 Hz` stereo AAC) while preserving native AI-synthesized speech, lip-sync, and SFX (`flow:omni-1.2`, `flow:veo-lite`, `gemini_web:video`, `comfyui:ltx-2.5`, `comfyui:minimax-h3`). If a clip lacks an audio stream, a silent `anullsrc` track is muxed before concatenation so audio alignment stays drift-free.
 
 The legacy `edge-tts` path is permanently disabled at model registry, CLI, MCP, and test-suite levels.
+
+## 6. Multi-Agent MCP & ComfyUI GUI Bridge
+
+- **Shared Standalone Flow Image Helper (`src/videofactory/flow_image.py`)**: Both the `vf_flow_image` MCP tool and the `vf flow-image` CLI command delegate to `run_flow_image()`, enforcing 0-credit Flow image models only (`flow:nano-pro`, `flow:nano2`, `flow:nano2-lite`), `max_credits=0.0`, optional multi-reference i2i, `character_profile=True` 4-panel turnaround framing, `seed`-keyed SHA-256 caching (`seed=0` shares the default cache), and `allow_fallback=False` by default so Gemini app quota is untouched.
+- **Zero-Dependency ComfyUI Custom Node (`comfyui_nodes/comfyui-videofactory-flow/`)**: Runs inside ComfyUI's Python environment using only stdlib + ComfyUI's bundled `torch`/`numpy`/`PIL`, invoking VideoFactory's isolated `.venv` CLI (`vf flow-image --json`) via subprocess with telemetry opt-out flags. Connected `IMAGE` tensors are deterministically hashed to `outputs/comfy_refs/` so downstream ComfyUI runs reuse VideoFactory's `assets/sha256/` cache.
+- **Gemini Web Same-Session Recovery**: `src/videofactory/providers/gemini_web.py` detects transient `"try again"` responses and retries within the existing chat session before resetting or falling back, preserving 24-hour rolling web quotas.
+- **Multi-Agent Sharing**: Antigravity, Claude Code (`CLAUDE.md` -> `@AGENTS.md`), and OpenAI Codex share one `VF_WORKSPACE` (`state.sqlite` WAL + `assets/sha256/` + `profiles/`). See [docs/MULTI_AGENT_AND_COMFYUI.md](MULTI_AGENT_AND_COMFYUI.md).

@@ -1,0 +1,1164 @@
+{
+  "id": "c9e4a632-2b8d-4f3c-8a55-7d1f2e3c4a6b",
+  "revision": 0,
+  "last_node_id": 99,
+  "last_link_id": 24,
+  "nodes": [
+    {
+      "id": 98,
+      "type": "MarkdownNote",
+      "pos": [
+        -180,
+        -860
+      ],
+      "size": [
+        960,
+        480
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Prompt Examples & Signature Film Tone Guide (Copy-Paste Ready)",
+      "properties": {},
+      "widgets_values": [
+        "## 1. 시그니처 시네마 색감 톤 키워드 (삼국지 검증 톤)\n\n### A) 실내 톤 — 어두운 황토빛 촛불 + 목조 내당 35mm\n```text\nGrounded dark warm ochre candlelit carved-timber 35mm Late-Han historical cinema film still matching muted golden-ochre shadows, flickering bronze oil lamps, dark carved-timber interior, and diffused overcast grey light through lattice windows (NO bright pastel daylight, NO modern lighting, NO text, NO watermarks).\n```\n\n### B) 야외 톤 — 저채도 슬레이트 그레이 + 흐린 폭풍 전야 35mm\n```text\nBrooding desaturated cool slate-grey and muted dusty earth-tone storm exterior 35mm Late-Han historical cinema film still matching heavy overcast storm clouds, weathered dark wet stone, deep charcoal shadows, and subtle 35mm film grain (ZERO warm golden sunset glow, ZERO oversaturated orange tint, NO bright white wash, NO text, NO watermarks).\n```\n\n---\n\n## 2. Stage 1 — 캐릭터 레퍼런스 시트 프롬프트 예시 (`character_profile = true`)\n\n### 예시 1) 무장 / 장군 (실사 35mm 턴어라운드)\n```text\nOriginal fictional AI-generated historical drama character (completely fictional, not depicting any real person, celebrity, or public figure). ENTIRELY TEXT-FREE landscape 16:9 visual character turnaround reference sheet on a clean seamless soft-light-neutral studio background (#EFEFED). MANDATORY: NO TEXT ANYWHERE—zero headings, zero labels, zero letters, zero watermarks.\nIdentity & costume locked across every panel: imposing bearded Late-Han general in his late 30s, stern noble gaze, long flowing black beard, emerald-green cloth hood with antique bronze brow band, embossed gilded bronze shoulder pauldrons, weathered dark emerald-green silk battle robe with gold trim, ornate leather waist belt, armored shin guards, dark war boots (do NOT add horses or unrequested weapons). Ultra-photorealistic 35mm live-action historical cinema production photography (strictly NO anime, NO 2D painting).\n```\n\n### 예시 2) 귀부인 / 문관 (`dushi_profile_sheet` 실제 통과본 스타일)\n```text\nOriginal fictional AI-generated historical drama character (completely fictional, not depicting any real person, celebrity, or public figure). ENTIRELY TEXT-FREE landscape 16:9 visual character turnaround reference sheet on a clean seamless soft-light-neutral studio background (#EFEFED). MANDATORY: NO TEXT ANYWHERE.\nIdentity & costume locked across every panel: refined classical East Asian noblewoman in her late 20s, natural skin texture, dark expressive eyes carrying poised quiet sorrow, traditional Late-Han dark silk updo with understated bronze-and-jade hairpin, wearing an authentic layered muted deep-rose/crimson and warm ivory Late-Han silk shenyi gown with dark bronze-trimmed lapel and flowing silk sleeves. Ultra-photorealistic 35mm live-action historical cinema production photography (strictly NO anime, NO 2D painting, NO modern glamour makeup).\n```\n\n---\n\n## 3. Stage 2 — 오프닝 키프레임 프롬프트 예시 (`character_profile = false`)\n\n### 예시 A) 실내 컷 (황토 촛불 목조 군막 / 내당)\n```text\nOriginal fictional AI-generated historical drama character (completely fictional, not depicting any real person). Grounded dark warm ochre candlelit carved-timber 35mm Late-Han historical cinema film still with warm dark timber shadows, flickering bronze oil lamps, and muted grey daylight filtering through lattice windows (NO modern lighting, NO text, NO watermarks).\nInside a solemn carved-timber Late-Han military command hall at dusk. Standing beside a heavy dark wooden war map table covered with rolled bamboo scrolls is the exact character from the reference sheet (matching face, hair/headwear, and layered silk attire), subtle drifting incense smoke, shallow 35mm depth of field, single continuous cinematic frame, NOT a collage or split-screen.\n```\n\n### 예시 B) 야외 컷 (저채도 슬레이트 그레이 폭풍 전야)\n```text\nOriginal fictional AI-generated historical drama character (completely fictional, not depicting any real person). Brooding desaturated cool slate-grey and muted dusty earth-tone storm exterior 35mm Late-Han historical cinema film still beneath heavy brooding storm clouds and cold wet dark flagstones (ZERO warm golden sunset glow, NO bright pastel wash, NO text, NO watermarks).\nJust outside a weathered dark-stone city gate beneath heavy overcast sky and fluttering tattered dark war banners. In foreground center-right stands the exact character from the reference sheet (preserving exact SMALL, NARROW, COMPACT headwear size—NO oversized hat, NO helmet; gripping ONE single authentic polearm in right hand—strictly ONE weapon only, NO duplication), drifting pale smoke in background, single continuous cinematic frame, NOT a collage or split-screen.\n```\n\n---\n## 4. Stage 3 — MiniMax-H3 Ref2VA 멀티 레퍼런스 영상+오디오 프롬프트 예시 (`<Picture 1>` 시트 + `<Picture 2>` 장면)\n\n### 예시 A) 실내 촛불 내당 씬 (황토 톤 유지)\n```text\nintegrated_multimodal_description: [Shot 1] Grounded dark warm ochre candlelit carved-timber 35mm Late-Han historical cinema. The exact character from <Picture 1> stands inside the candlelit carved-timber command hall from <Picture 2>, faithfully preserving their exact face, hair/headwear, and layered silk attire from <Picture 1> and the warm golden-ochre shadows, flickering bronze oil lamps, wooden table, and drifting incense smoke from <Picture 2> (NO bright daylight, NO jump cuts).\nBeat 1: The character turns calmly toward the wooden table, unrolls a bamboo scroll with deliberate poise, and pauses in thought.\nBeat 2: Looking up toward the doorway with quiet resolve, they speak in a steady dignified voice while the camera performs a slow, dignified cinematic push-in with shallow 35mm depth of field.\n\noverall_soundscape: Quiet evening wooden hall ambience, soft wind against lattice screens, faint lamp crackle, subtle silk fabric rustle, crisp bamboo scroll unrolling.\n\nnon_diegetic_music: Subtle restrained low guqin plucking and soft bowed erhu drone.\n```\n\n### 예시 B) 야외 폭풍 전야 씬 (슬레이트 그레이 저채도 유지)\n```text\nintegrated_multimodal_description: [Shot 1] Brooding desaturated cool slate-grey overcast 35mm Late-Han historical cinema. The exact character from <Picture 1> stands outside the dark weathered stone fortress gate from <Picture 2> beneath heavy brooding storm clouds and pale drifting siege smoke (ZERO warm golden sunset glow, NO bright wash).\nBeat 1: Cold wind whips their dark silk cloak and distant tattered war banners as they hold their gaze coldly toward the horizon.\nBeat 2: They clasp their hands briefly in solemn salute, then turn decisively toward the misty road ahead as the camera executes a smooth medium-wide tracking shot.\n\noverall_soundscape: Cold storm wind across wet stone, snapping cloth banners, distant low thunder and muffled camp drums, subtle boot step on wet flagstones.\n\nnon_diegetic_music: Somber low cello swell and sparse dramatic percussion.\n```\n---\n\n## 5. 일관성 실패 방지 4가지 체크리스트\n1. **관모(모자) 크기 고정**: 컷마다 모자가 커지면 `SMALL, NARROW, COMPACT topknot hair-coronet (~6-7 cm wide, STRICTLY NO wide full-head hat, NO oversized crown, NO helmet)` 명시.\n2. **무기 중복 방지**: `ONE single authentic weapon gripped in RIGHT hand (strictly ONE weapon only, NO duplication, NO hand swap)`.\n3. **4분할 화면 방지 (Stage 2)**: `single continuous cinematic frame, NOT a collage or split-screen`.\n4. **동작 단순화**: 8~10초 1컷에는 **1~2개의 명확한 동작(Beat 1 / Beat 2)**만 넣고, 복잡한 물리 동작은 컷을 나누세요.\n"
+      ],
+      "color": "#2b3a2e",
+      "bgcolor": "#151d17"
+    },
+    {
+      "id": 99,
+      "type": "MarkdownNote",
+      "pos": [
+        -180,
+        -340
+      ],
+      "size": [
+        780,
+        310
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Guide: Flow -> MiniMax-H3 Ref2VA (8-Step Turbo v1.1)",
+      "properties": {},
+      "widgets_values": [
+        "## VideoFactory Flow (0 Credits) -> MiniMax-H3 Tiny 17B Ref2VA (8-Step Turbo)\n\n- **멀티 레퍼런스(Ref2VA)**: Stage 1 캐릭터 시트(`<Picture 1>`)와 Stage 2 장면/배경 키프레임(`<Picture 2>`)을 **동시에 참조**하여 첫 프레임에 묶이지 않는 자유로운 카메라 워크와 대사/효과음을 생성합니다.\n- **모델**: `minimax_h3_tiny_17b_ref2va_int8_convrot.safetensors` + `minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors` (`8 steps`).\n- **4-Step 초고속 변형**: LoRA를 `minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors`로 바꾸고 `BasicScheduler`를 `4 steps`로 낮추면 바로 4-Step 모드로 전환됩니다.\n- `ref_image_size = match` (권장 속도). 최고 인물 일관성이 필요하면 `max`로 변경 가능 (단, 속도 느려짐).\n"
+      ],
+      "color": "#222",
+      "bgcolor": "#14181f"
+    },
+    {
+      "id": 1,
+      "type": "VideoFactoryFlowImage",
+      "pos": [
+        -180,
+        60
+      ],
+      "size": [
+        440,
+        390
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "ref_image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "ref_image_2",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "ref_image_3",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            1,
+            2,
+            4
+          ]
+        },
+        {
+          "name": "image_path",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "1. Flow Character Ref Sheet (<Picture 1>, 0 Credits)",
+      "properties": {
+        "Node name for S&R": "VideoFactoryFlowImage"
+      },
+      "widgets_values": [
+        "Late Eastern Han dynasty fictional warrior general in his late 30s, tall and dignified, long dark flowing beard, calm resolute eyes, wearing a weathered deep emerald-green silk battle robe over dark bronze lamellar chest armor, leather waist belt with jade clasp, heavy boots, muted desaturated cinematic historical film realism, warm ochre lighting accents, strictly no text, no labels, no watermarks.",
+        "flow:nano-pro",
+        "16:9",
+        true,
+        0,
+        "fixed",
+        "",
+        ""
+      ],
+      "color": "#4a3b18",
+      "bgcolor": "#2b2310"
+    },
+    {
+      "id": 2,
+      "type": "PreviewImage",
+      "pos": [
+        -180,
+        500
+      ],
+      "size": [
+        440,
+        270
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 1
+        }
+      ],
+      "outputs": [],
+      "title": "Preview: <Picture 1> Character Ref Sheet",
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 3,
+      "type": "VideoFactoryFlowImage",
+      "pos": [
+        330,
+        60
+      ],
+      "size": [
+        440,
+        390
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "ref_image_1",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": 2
+        },
+        {
+          "name": "ref_image_2",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "ref_image_3",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            3,
+            5
+          ]
+        },
+        {
+          "name": "image_path",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "2. Flow Scene / Style Ref (<Picture 2>, 0 Credits)",
+      "properties": {
+        "Node name for S&R": "VideoFactoryFlowImage"
+      },
+      "widgets_values": [
+        "Original fictional AI-generated character (completely fictional, not depicting any real person). Single continuous cinematic 35mm film still featuring the exact Eastern Han warrior general from the reference sheet (matching face, long beard, emerald-green silk robe, bronze lamellar armor). Medium wide shot inside a dimly lit wooden Han dynasty war tent at dusk, warm flickering candlelight and amber ochre tones, wooden table with rolled bamboo scrolls in the foreground, subtle drifting incense smoke, shallow depth of field, photorealistic historical drama cinematography, single continuous frame, NOT a collage or split-screen, no text.",
+        "flow:nano-pro",
+        "16:9",
+        false,
+        0,
+        "fixed",
+        "",
+        ""
+      ],
+      "color": "#163d42",
+      "bgcolor": "#0f282c"
+    },
+    {
+      "id": 4,
+      "type": "PreviewImage",
+      "pos": [
+        330,
+        500
+      ],
+      "size": [
+        440,
+        270
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 3
+        }
+      ],
+      "outputs": [],
+      "title": "Preview: <Picture 2> Scene Ref",
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 10,
+      "type": "DiffusionModelLoaderKJ",
+      "pos": [
+        840,
+        -280
+      ],
+      "size": [
+        440,
+        180
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "title": "Load MiniMax-H3 Tiny 17B Ref2VA (INT8)",
+      "properties": {
+        "Node name for S&R": "DiffusionModelLoaderKJ"
+      },
+      "widgets_values": [
+        "minimax_h3_tiny_17b_ref2va_int8_convrot.safetensors",
+        "default",
+        "default",
+        false,
+        "disabled",
+        false
+      ]
+    },
+    {
+      "id": 11,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        1330,
+        -280
+      ],
+      "size": [
+        440,
+        90
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "title": "MiniMax-H3 Ref2V 8-Step Turbo LoRA v1.1",
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors",
+        1.0
+      ]
+    },
+    {
+      "id": 12,
+      "type": "MiniMaxH3SigmaShift",
+      "pos": [
+        1820,
+        -280
+      ],
+      "size": [
+        280,
+        90
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            8,
+            9
+          ]
+        }
+      ],
+      "title": "MiniMax H3 Sigma Shift",
+      "properties": {
+        "Node name for S&R": "MiniMaxH3SigmaShift"
+      },
+      "widgets_values": [
+        12,
+        6
+      ]
+    },
+    {
+      "id": 13,
+      "type": "CLIPLoader",
+      "pos": [
+        840,
+        260
+      ],
+      "size": [
+        420,
+        110
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "title": "Load CLIP (Qwen3-VL MiniMax H3)",
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "minimax",
+        "default"
+      ]
+    },
+    {
+      "id": 14,
+      "type": "VAELoader",
+      "pos": [
+        840,
+        420
+      ],
+      "size": [
+        420,
+        70
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            11,
+            20
+          ]
+        }
+      ],
+      "title": "Load Video VAE",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "minimax_h3_video_vae_fp16.safetensors"
+      ]
+    },
+    {
+      "id": 15,
+      "type": "VAELoader",
+      "pos": [
+        840,
+        530
+      ],
+      "size": [
+        420,
+        70
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            12,
+            22
+          ]
+        }
+      ],
+      "title": "Load Audio VAE",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "minimax_h3_audio_vae_fp32.safetensors"
+      ]
+    },
+    {
+      "id": 16,
+      "type": "MiniMaxH3ReferenceToVideo",
+      "pos": [
+        1320,
+        40
+      ],
+      "size": [
+        500,
+        480
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 10
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 11
+        },
+        {
+          "name": "audio_vae",
+          "type": "VAE",
+          "link": 12
+        },
+        {
+          "label": "ref_image_0",
+          "name": "ref_images.ref_image_0",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 4
+        },
+        {
+          "label": "ref_image_1",
+          "name": "ref_images.ref_image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 5
+        },
+        {
+          "label": "ref_image_2",
+          "name": "ref_images.ref_image_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "ref_video_0",
+          "name": "ref_videos.ref_video_0",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "ref_video_audio_0",
+          "name": "ref_video_audios.ref_video_audio_0",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "label": "ref_audio_0",
+          "name": "ref_audios.ref_audio_0",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            13
+          ]
+        },
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            14
+          ]
+        }
+      ],
+      "title": "3. MiniMax H3 Reference to Video (<Picture 1> + <Picture 2>)",
+      "properties": {
+        "Node name for S&R": "MiniMaxH3ReferenceToVideo"
+      },
+      "widgets_values": [
+        "integrated_multimodal_description: [Shot 1] Photorealistic 35mm historical cinema footage. The Eastern Han warrior general shown in <Picture 1> stands inside the candlelit wooden war tent environment shown in <Picture 2>, faithfully preserving his exact face, long beard, emerald-green silk battle robe, and bronze lamellar armor from <Picture 1>, and the warm amber ochre candlelight, wooden table with bamboo scrolls, and drifting incense smoke from <Picture 2>. He turns slowly toward the wooden map table, unrolls a bamboo scroll with deliberate calm, and speaks in a deep, steady voice with quiet resolve. Warm candlelight flickers across his armor as the camera performs a slow, dignified cinematic push-in with shallow depth of field.\n\noverall_soundscape: Quiet evening war-camp ambience outside the tent with soft wind against canvas, faint hearth crackle, subtle silk robe rustle, and crisp wooden bamboo scroll unrolling.\n\nnon_diegetic_music: Subtle restrained low guqin plucking and soft erhu drone.",
+        1280,
+        704,
+        192,
+        "match"
+      ],
+      "color": "#33224a",
+      "bgcolor": "#1e142c"
+    },
+    {
+      "id": 17,
+      "type": "RandomNoise",
+      "pos": [
+        1880,
+        -100
+      ],
+      "size": [
+        260,
+        82
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "title": "RandomNoise",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        42,
+        "randomize"
+      ]
+    },
+    {
+      "id": 18,
+      "type": "KSamplerSelect",
+      "pos": [
+        1880,
+        20
+      ],
+      "size": [
+        260,
+        60
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            17
+          ]
+        }
+      ],
+      "title": "KSamplerSelect",
+      "properties": {
+        "Node name for S&R": "KSamplerSelect"
+      },
+      "widgets_values": [
+        "res_multistep"
+      ]
+    },
+    {
+      "id": 19,
+      "type": "BasicScheduler",
+      "pos": [
+        1880,
+        120
+      ],
+      "size": [
+        260,
+        110
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            18
+          ]
+        }
+      ],
+      "title": "BasicScheduler (8 Steps)",
+      "properties": {
+        "Node name for S&R": "BasicScheduler"
+      },
+      "widgets_values": [
+        "simple",
+        8,
+        1
+      ]
+    },
+    {
+      "id": 20,
+      "type": "BasicGuider",
+      "pos": [
+        1880,
+        270
+      ],
+      "size": [
+        260,
+        70
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 9
+        },
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            16
+          ]
+        }
+      ],
+      "title": "BasicGuider",
+      "properties": {
+        "Node name for S&R": "BasicGuider"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 21,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        2200,
+        40
+      ],
+      "size": [
+        280,
+        160
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 15
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 16
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 17
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 18
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 14
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            19,
+            21
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "title": "SamplerCustomAdvanced",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 22,
+      "type": "VAEDecode",
+      "pos": [
+        2540,
+        40
+      ],
+      "size": [
+        220,
+        60
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 19
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 20
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            23
+          ]
+        }
+      ],
+      "title": "VAE Decode (Video)",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 23,
+      "type": "VAEDecodeAudio",
+      "pos": [
+        2540,
+        150
+      ],
+      "size": [
+        220,
+        60
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 21
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 22
+        }
+      ],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            24
+          ]
+        }
+      ],
+      "title": "VAE Decode (Audio)",
+      "properties": {
+        "Node name for S&R": "VAEDecodeAudio"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 24,
+      "type": "VHS_VideoCombine",
+      "pos": [
+        2820,
+        20
+      ],
+      "size": [
+        420,
+        340
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 23
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "shape": 7,
+          "link": 24
+        },
+        {
+          "name": "meta_batch",
+          "type": "VHS_BatchManager",
+          "shape": 7,
+          "link": null
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "shape": 7,
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Filenames",
+          "type": "VHS_FILENAMES",
+          "links": []
+        }
+      ],
+      "title": "Video Combine (24fps MP4 + Native Audio)",
+      "properties": {
+        "Node name for S&R": "VHS_VideoCombine"
+      },
+      "widgets_values": {
+        "frame_rate": 24,
+        "loop_count": 0,
+        "filename_prefix": "video/vf_flow_minimax_h3_ref2va",
+        "format": "video/h264-mp4",
+        "pix_fmt": "yuv420p",
+        "crf": 18,
+        "save_metadata": true,
+        "trim_to_audio": false,
+        "pingpong": false,
+        "save_output": true
+      }
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      1,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      1,
+      0,
+      16,
+      3,
+      "IMAGE"
+    ],
+    [
+      5,
+      3,
+      0,
+      16,
+      4,
+      "IMAGE"
+    ],
+    [
+      6,
+      10,
+      0,
+      11,
+      0,
+      "MODEL"
+    ],
+    [
+      7,
+      11,
+      0,
+      12,
+      0,
+      "MODEL"
+    ],
+    [
+      8,
+      12,
+      0,
+      19,
+      0,
+      "MODEL"
+    ],
+    [
+      9,
+      12,
+      0,
+      20,
+      0,
+      "MODEL"
+    ],
+    [
+      10,
+      13,
+      0,
+      16,
+      0,
+      "CLIP"
+    ],
+    [
+      11,
+      14,
+      0,
+      16,
+      1,
+      "VAE"
+    ],
+    [
+      12,
+      15,
+      0,
+      16,
+      2,
+      "VAE"
+    ],
+    [
+      13,
+      16,
+      0,
+      20,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      14,
+      16,
+      1,
+      21,
+      4,
+      "LATENT"
+    ],
+    [
+      15,
+      17,
+      0,
+      21,
+      0,
+      "NOISE"
+    ],
+    [
+      16,
+      20,
+      0,
+      21,
+      1,
+      "GUIDER"
+    ],
+    [
+      17,
+      18,
+      0,
+      21,
+      2,
+      "SAMPLER"
+    ],
+    [
+      18,
+      19,
+      0,
+      21,
+      3,
+      "SIGMAS"
+    ],
+    [
+      19,
+      21,
+      0,
+      22,
+      0,
+      "LATENT"
+    ],
+    [
+      20,
+      14,
+      0,
+      22,
+      1,
+      "VAE"
+    ],
+    [
+      21,
+      21,
+      0,
+      23,
+      0,
+      "LATENT"
+    ],
+    [
+      22,
+      15,
+      0,
+      23,
+      1,
+      "VAE"
+    ],
+    [
+      23,
+      22,
+      0,
+      24,
+      0,
+      "IMAGE"
+    ],
+    [
+      24,
+      23,
+      0,
+      24,
+      1,
+      "AUDIO"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1. Flow Character Reference Sheet (<Picture 1>, 0 Credits)",
+      "bounding": [
+        -210,
+        -10,
+        500,
+        810
+      ],
+      "color": "#a17c2f",
+      "font_size": 20,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2. Flow Scene / Keyframe Ref (<Picture 2>, 0 Credits)",
+      "bounding": [
+        300,
+        -10,
+        500,
+        810
+      ],
+      "color": "#2f8a96",
+      "font_size": 20,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3. ComfyUI MiniMax-H3 Tiny 17B Ref2VA 8-Step Turbo (Video + Stereo Audio)",
+      "bounding": [
+        810,
+        -350,
+        2460,
+        1020
+      ],
+      "color": "#6b47a8",
+      "font_size": 22,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.52,
+      "offset": [
+        260,
+        380
+      ]
+    },
+    "workflowRendererVersion": "LG"
+  },
+  "version": 0.4
+}

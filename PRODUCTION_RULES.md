@@ -10,7 +10,7 @@ Whenever a video (`video.generate` or `video.hero`) depicts a **moving character
      2. **Center-Left**: Full-body front view (neutral upright pose)
      3. **Center-Right**: Full-body side profile view (90-degree silhouette & proportions)
      4. **Right**: Full-body back view (hair/fur/tail/back outfit details)
-   - `character.profile` automatically structures short character descriptions into this 4-panel turnaround prompt and defaults to `16:9` (routes Cloud-First via `flow:nano-pro` -> `flow:nano2` -> `chatgpt_web:image` -> `gemini_web:image` -> ComfyUI).
+   - `character.profile` automatically structures short character descriptions into this 4-panel turnaround prompt and defaults to `16:9` (routes Cloud-First via `flow:nano-pro` -> `flow:nano2` -> `chatgpt_web:image` -> `gemini_web:image` -> ComfyUI). For standalone 0-credit generation (outside a full `project.yaml` or inside ComfyUI), use `vf_flow_image` (`character_profile=True`), `vf flow-image --character-profile`, or the `VideoFactory Flow Image (0 Credits)` ComfyUI node (`workflows/`).
    - For rich multi-angle portrait + expression + turnaround sheets (especially on `chatgpt_web`), follow VideoFactory's built-in default skill at [.agents/skills/character-reference-sheet/SKILL.md](.agents/skills/character-reference-sheet/SKILL.md) and [.agents/skills/character-reference-sheet/references/layout-and-motion.md](.agents/skills/character-reference-sheet/references/layout-and-motion.md) (strictly text-free, full head-to-boot visibility).
 
 2. **Pass the Profile Sheet as Reference (`inputs.refs` or derived keyframe)**:

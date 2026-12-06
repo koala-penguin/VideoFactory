@@ -17,6 +17,8 @@
 /assets/
 /outputs/
 /tmp/
+docs/MULTI_AGENT_SETUP_AND_GUIDE.md
+docs/MULTI_AGENT_SETUP_AND_GUIDE.html
 *.mp4
 *.mov
 *.mkv

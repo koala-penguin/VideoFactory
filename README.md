@@ -119,12 +119,12 @@ Copy-Item .env.example .env
 
 | Provider | Extra Setup | Session Sign-in |
 |---|---|---|
-| **Google Flow** | `pip install gflow-cli` *(or separate venv via `VF_GFLOW_EXE`)* | `vf login flow` |
+| **Google Flow** | `pip install "gflow-cli>=0.114.0"` *(or separate venv via `VF_GFLOW_EXE`)* | `vf login flow` |
 | **NotebookLM** | `python -m venv .venv-nlm` + `pip install notebooklm-mcp-cli` *(auto-detected)* | `vf login notebooklm` |
 | **Gemini Web / ChatGPT Web** | Built-in Playwright CDP (no extra package) | `vf login gemini` / `vf login chatgpt` |
 | **ComfyUI** | Start local ComfyUI on `:8188` | Auto-detected by `vf doctor` |
 
-MCP client snippet (`Claude Desktop`, `Cursor`, `Antigravity`):
+MCP client snippet (`Claude Code`, `OpenAI Codex`, `Cursor`, `Antigravity` — see [docs/MULTI_AGENT_AND_COMFYUI.md](docs/MULTI_AGENT_AND_COMFYUI.md) for full setup and all 10 MCP tools including `vf_flow_image`):
 
 ```json
 {
@@ -166,6 +166,7 @@ Example `vf plan` output:
 
 ```bash
 vf login flow                                  # Sign in once via isolated Chrome profile
+vf flow-image --prompt "..." --character-profile --json  # 0-credit 4-panel sheet via Flow
 vf run examples/character_video_template.yaml  # Cached & crash-resumable execution
 vf studio                                      # Local web dashboard (http://127.0.0.1:8765)
 ```
@@ -200,6 +201,10 @@ Transparency matters when automating consumer AI tools:
 | Joint audio-video | `LTX-2.5`, `MiniMax-H3` | `12–24 GB+` |
 | Music & neural voice fallback | `ACE-Step 1.5`, `Stable Audio 3`, `VibeVoice` | `8–12 GB+` |
 
+### ComfyUI Custom Node & Ready-to-Drop GUI Workflows
+
+VideoFactory includes a zero-dependency ComfyUI custom node ([`comfyui_nodes/comfyui-videofactory-flow/`](comfyui_nodes/comfyui-videofactory-flow/)) and **5 non-API ComfyUI GUI workflows** under [`workflows/`](workflows/) that automatically chain **0-credit Google Flow character sheets + keyframes** into local **MiniMax-H3** (FL2VA 8-Step / 4-Step Turbo, Ref2VA 8-Step, Singularity v1.3 Ref2VA) and **LTX-2.5 22B Distilled 2-Stage** video+audio generation—complete with embedded copy-paste cinema prompt guides. See [docs/MULTI_AGENT_AND_COMFYUI.md](docs/MULTI_AGENT_AND_COMFYUI.md).
+
 ---
 
 ## Add a Provider in ~15 Minutes & Community Roadmap
@@ -227,7 +232,7 @@ Then register models in [`src/videofactory/config/models.yaml`](src/videofactory
 
 - [ ] **Official Free-Tier & Web Video Providers `help wanted`**: Kling AI, Hailuo / MiniMax, Pika, Runway, Luma Dream Machine, PixVerse, Vidu, Wan 2.2 / 2.6, HunyuanVideo / SkyReels, Fal/Replicate open-weight adapters
 - [ ] **No-Login Offline Demo (`examples/hello_offline.yaml`) `good first issue`**: End-to-end FFmpeg + synthetic media runnable with zero browser logins
-- [ ] **ComfyUI Open-Weight Workflow Pack `help wanted`**: Ready-to-drop Wan 2.2 / HunyuanVideo / LTX-2.5 / MiniMax-H3 JSONs + automatic VRAM tiering (`8/12/16/24 GB+`)
+- [x] **ComfyUI Open-Weight Workflow Pack (MiniMax-H3 & LTX-2.5)**: Shipped 5 non-API GUI workflows under [`workflows/`](workflows/) + `comfyui-videofactory-flow` custom node *(Wan 2.2 / HunyuanVideo & auto VRAM tiering still `help wanted`)*
 - [ ] **Multi-Language Subtitle Engine (`vf subtitle`) `help wanted`**: Built-in `.srt`/`.ass` timing, location titles, and FFmpeg hard-burn CLI
 - [ ] **Provider Plugin SDK `help wanted`**: Entry-point plugin discovery (`videofactory.providers`) + PyPI distribution (`pipx install videofactory`)
 
@@ -239,4 +244,4 @@ Then register models in [`src/videofactory/config/models.yaml`](src/videofactory
 - **Zero telemetry**: Enforces telemetry opt-out across all bundled tools (`GFLOW_CLI_TELEMETRY=0`, `DO_NOT_TRACK=1`, `FASTMCP_TELEMETRY_MODE=off`). Report security issues privately via the GitHub Security tab ([SECURITY.md](SECURITY.md)).
 - **Non-affiliation disclaimer**: VideoFactory is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google, OpenAI, ComfyUI, or any third-party media platform listed above. Users remain responsible for complying with each provider's Terms of Service.
 
-Released under the **[MIT License](LICENSE)** · Contributions governed by [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Released under the **[MIT License](LICENSE)** · See [CHANGELOG.md](CHANGELOG.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [docs/MULTI_AGENT_AND_COMFYUI.md](docs/MULTI_AGENT_AND_COMFYUI.md) · Contributions governed by [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

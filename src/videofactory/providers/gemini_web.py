@@ -34,6 +34,14 @@ GEMINI_URL = "https://gemini.google.com/app?hl=en"
 GEMINI_PERMALINK_RE = re.compile(r"^https://gemini\.google\.com/(?:u/\d+/)?(?:app|share|gem/[^/]+)/[\w-]+")
 GEMINI_DIRECT_TOOLS = {"image": "Create image", "video": "Create video"}
 GEMINI_MORE_TOOLS = {"music": "Create music"}
+GEMINI_TOOL_LABELS: dict[str, tuple[str, ...]] = {
+    "video": ("Create video", "Videos", "Create videos"),
+    "image": ("Create image", "Images", "Create images"),
+    "music": ("Create music", "Music"),
+}
+IMAGE_VIDEO_EXTS: frozenset[str] = frozenset(
+    {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".mp4", ".mov", ".webm"}
+)
 GOOGLE_AUTH_COOKIE_NAMES: frozenset[str] = frozenset(
     {"SID", "__Secure-1PSID", "__Secure-3PSID", "SAPISID"}
 )
@@ -172,12 +180,13 @@ class GeminiWebProvider:
         if not exe:
             raise ProviderError("No Chrome/Edge/Chromium executable found.", error_class=ErrorClass.PRE_SUBMIT)
         port = _alloc_free_port()
-        profile_path.mkdir(parents=True, exist_ok=True)
+        resolved_profile = Path(profile_path).resolve()
+        resolved_profile.mkdir(parents=True, exist_ok=True)
         args = [
             exe,
             f"--remote-debugging-port={port}",
             "--remote-debugging-address=127.0.0.1",
-            f"--user-data-dir={profile_path}",
+            f"--user-data-dir={resolved_profile}",
             "--no-first-run",
             "--no-default-browser-check",
             "--lang=en-US",
@@ -331,7 +340,7 @@ class GeminiWebProvider:
             tool_mode = "music"
         elif step.step_type == "character.profile":
             tool_mode = "image"
-        timeout_s = int(step.params.get("timeout_seconds", 300))
+        timeout_s = int(step.params.get("timeout_seconds", 600 if tool_mode == "video" else 300))
         prof = self._profile_for_account(step.account)
 
         with ProfileLock(prof), self._managed_cdp_browser(prof, GEMINI_URL) as port:
@@ -381,48 +390,16 @@ class GeminiWebProvider:
                             if resolved not in ref_files:
                                 ref_files.append(resolved)
 
-                        if ref_files:
-                            file_inp = page.locator('input[type="file"]').first
-                            if not await file_inp.count() and await upload_tools_btn.count():
-                                await upload_tools_btn.click()
-                                await page.wait_for_timeout(800)
-                            file_inp = page.locator('input[type="file"]').first
-                            if await file_inp.count():
-                                await file_inp.set_input_files(ref_files)
-                                await page.keyboard.press("Escape")
-                                await page.wait_for_timeout(3500)
-                            else:
-                                upload_item = page.locator(
-                                    '[role="menuitem"], [role="menuitemcheckbox"], button'
-                                ).filter(has_text=re.compile(r"upload\s+(?:files?|from\s+computer)", re.I)).first
-                                if not await upload_item.count():
-                                    raise ProviderError(
-                                        "Gemini Web reference image requested but file upload input was not found.",
-                                        error_class=ErrorClass.PRE_SUBMIT,
-                                        charged="no",
-                                    )
-                                async with page.expect_file_chooser(timeout=10000) as fc_info:
-                                    await upload_item.click()
-                                chooser = await fc_info.value
-                                await chooser.set_files(ref_files)
-                                await page.keyboard.press("Escape")
-                                await page.wait_for_timeout(3500)
+                        # Switch from sticky text-only models (e.g. "4 Neon") to "Auto" before activating
+                        # media generation tools so Gemini routes to Veo/Imagen/Lyria reliably.
+                        if tool_mode in GEMINI_TOOL_LABELS:
+                            await self._ensure_model_mode(
+                                page, str(step.params.get("gemini_model") or "Auto")
+                            )
+                            await self._activate_tool_mode(page, upload_tools_btn, tool_mode)
 
-                        if tool_mode in GEMINI_DIRECT_TOOLS or tool_mode in GEMINI_MORE_TOOLS:
-                            try:
-                                if await upload_tools_btn.count():
-                                    await upload_tools_btn.click()
-                                    await page.wait_for_timeout(800)
-                                    if tool_mode in GEMINI_MORE_TOOLS:
-                                        more = page.locator('button[aria-label="More tools"]').first
-                                        if await more.count():
-                                            await more.dispatch_event("click")
-                                            await page.wait_for_timeout(1000)
-                                        await self._click_menu_item(page, GEMINI_MORE_TOOLS[tool_mode])
-                                    else:
-                                        await self._click_menu_item(page, GEMINI_DIRECT_TOOLS[tool_mode])
-                            except Exception:
-                                pass
+                        if ref_files:
+                            await self._upload_ref_files(page, upload_tools_btn, ref_files)
 
                         await self._dismiss_overlays(page)
 
@@ -431,19 +408,23 @@ class GeminiWebProvider:
                             "video": "Generate a video: ",
                             "music": "Generate music: ",
                         }.get(tool_mode, "")
+                        raw_prompt = " ".join(step.prompt.split())
                         prompt_text = (
-                            step.prompt
-                            if prefix == "" or step.prompt.lower().startswith(("create ", "generate "))
-                            else f"{prefix}{step.prompt}"
+                            raw_prompt
+                            if prefix == "" or raw_prompt.lower().startswith(("create ", "generate "))
+                            else f"{prefix}{raw_prompt}"
                         )
 
                         composer = page.locator('div[contenteditable="true"][role="textbox"], div.ql-editor').first
                         await composer.wait_for(state="visible", timeout=20000)
                         before_state = await page.evaluate(RESPONSE_JS)
                         before_count = int(before_state.get("count", 0))
+                        submit_url = page.url
                         await composer.click()
-                        await composer.fill(prompt_text)
-                        await page.wait_for_timeout(400)
+                        await page.keyboard.type(prompt_text, delay=2)
+                        if not (await composer.inner_text()).strip():
+                            await composer.fill(prompt_text)
+                        await page.wait_for_timeout(800)
                     except ProviderError:
                         raise
                     except Exception as exc:
@@ -452,39 +433,127 @@ class GeminiWebProvider:
                             error_class=ErrorClass.PRE_SUBMIT,
                             charged="no",
                         ) from exc
-                    await page.keyboard.press("Enter")
 
-                    state = await self._wait_for_answer(page, before_count, timeout_s)
-                    if not state.get("done"):
-                        raise ProviderError(
-                            f"Gemini Web timed out after {timeout_s}s (chat={page.url})",
-                            error_class=ErrorClass.POST_SUBMIT,
-                            charged="maybe" if tool_mode == "video" else "no",
-                            remote_ref=page.url,
-                        )
+                    stream_diag: dict[str, Any] = {"status": None}
 
-                    expected_kind = (
-                        "video"
-                        if tool_mode == "video"
-                        else "audio"
-                        if tool_mode == "music"
-                        else "image"
-                        if tool_mode == "image"
-                        else None
-                    )
-                    saved = await self._download_media(
-                        context,
-                        self._select_media(state.get("media") or [], expected_kind),
-                        f"{step.step_id}_{step.name}",
-                        page=page,
-                    )
-                    if not saved and tool_mode in ("image", "video", "music"):
-                        raise ProviderError(
-                            f"Gemini Web produced no media files for {tool_mode} (chat={page.url})",
-                            error_class=ErrorClass.POST_SUBMIT,
-                            charged="maybe" if tool_mode == "video" else "no",
-                            remote_ref=page.url,
+                    def _on_stream_resp(resp: Any) -> None:
+                        url = str(getattr(resp, "url", "") or "")
+                        if "StreamGenerate" in url:
+                            stream_diag["status"] = getattr(resp, "status", None)
+
+                    page.on("response", _on_stream_resp)
+                    try:
+                        send_btn = page.locator(
+                            'button[aria-label*="Send" i], button.send-button'
+                        ).first
+                        if await send_btn.count() and await send_btn.is_visible():
+                            try:
+                                await send_btn.click(timeout=5000)
+                            except Exception:
+                                await page.keyboard.press("Enter")
+                        else:
+                            await page.keyboard.press("Enter")
+                        await page.wait_for_timeout(2000)
+                        # Retry once only if no navigation/response started and composer still holds text.
+                        try:
+                            remaining_txt = (await composer.inner_text()).strip()
+                            curr_count = int((await page.evaluate(RESPONSE_JS)).get("count", 0))
+                            if (
+                                remaining_txt
+                                and curr_count == before_count
+                                and page.url == submit_url
+                                and await send_btn.count()
+                                and await send_btn.is_enabled()
+                            ):
+                                await send_btn.click(timeout=3000)
+                        except Exception:
+                            pass
+
+                        expected_kind = (
+                            "video"
+                            if tool_mode == "video"
+                            else "audio"
+                            if tool_mode == "music"
+                            else "image"
+                            if tool_mode == "image"
+                            else None
                         )
+                        max_session_retries = int(
+                            step.params.get("in_session_retries", 2 if tool_mode == "video" else 1)
+                        )
+                        saved: list[Path] = []
+                        state: dict[str, Any] = {}
+                        for session_attempt in range(max_session_retries + 1):
+                            state = await self._wait_for_answer(
+                                page, before_count, timeout_s, expected_kind=expected_kind
+                            )
+                            if not state.get("done"):
+                                raise ProviderError(
+                                    f"Gemini Web timed out after {timeout_s}s (chat={page.url}; stream_status={stream_diag['status']})",
+                                    error_class=ErrorClass.POST_SUBMIT,
+                                    charged="maybe" if tool_mode == "video" else "no",
+                                    remote_ref=page.url,
+                                )
+
+                            saved = await self._download_media(
+                                context,
+                                self._select_media(state.get("media") or [], expected_kind),
+                                f"{step.step_id}_{step.name}",
+                                page=page,
+                            )
+                            if saved or tool_mode not in ("image", "video", "music"):
+                                break
+
+                            reply_excerpt = " ".join((state.get("text") or "").split())[:240]
+                            if (
+                                session_attempt >= max_session_retries
+                                or not self._is_retryable_in_session_reply(reply_excerpt)
+                            ):
+                                err_cls, charged_flag = self._classify_no_media_error(
+                                    reply_excerpt, tool_mode
+                                )
+                                raise ProviderError(
+                                    f"Gemini Web produced no media files for {tool_mode} "
+                                    f"(chat={page.url}; stream_status={stream_diag['status']}; reply={reply_excerpt!r})",
+                                    error_class=err_cls,
+                                    charged=charged_flag,
+                                    remote_ref=page.url,
+                                )
+
+                            # Stay inside the same Gemini session and reply "try again" on transient refusals.
+                            await page.wait_for_timeout(5000)
+                            if tool_mode in GEMINI_TOOL_LABELS and not await self._is_tool_mode_active(
+                                page, tool_mode
+                            ):
+                                try:
+                                    await self._activate_tool_mode(page, upload_tools_btn, tool_mode)
+                                except Exception:
+                                    pass
+                            before_count = max(
+                                before_count,
+                                int((await page.evaluate(RESPONSE_JS)).get("count", before_count)),
+                                int(state.get("count", before_count)),
+                            )
+                            await composer.click()
+                            await page.keyboard.type("try again", delay=2)
+                            if not (await composer.inner_text()).strip():
+                                await composer.fill("try again")
+                            await page.wait_for_timeout(500)
+                            if await send_btn.count() and await send_btn.is_visible():
+                                try:
+                                    await send_btn.click(timeout=5000)
+                                except Exception:
+                                    await page.keyboard.press("Enter")
+                            else:
+                                await page.keyboard.press("Enter")
+                            await page.wait_for_timeout(2000)
+                    finally:
+                        if hasattr(page, "remove_listener"):
+                            try:
+                                page.remove_listener("response", _on_stream_resp)
+                            except Exception:
+                                pass
+
                     return RemoteRef(
                         backend=self.name,
                         ref_id=step.step_id,
@@ -496,6 +565,323 @@ class GeminiWebProvider:
                     )
                 finally:
                     await self._graceful_cdp_close(browser)
+
+    @staticmethod
+    def _is_retryable_in_session_reply(reply_text: str) -> bool:
+        low = " ".join((reply_text or "").split()).lower()
+        if any(k in low for k in ("daily limit", "reached your limit", "video creation limit")):
+            return False
+        return any(
+            k in low
+            for k in (
+                "high traffic",
+                "full capacity",
+                "lot of requests",
+                "try again later",
+                "encountering an error",
+                "encountered an error",
+                "something went wrong",
+                "try something else",
+                "could you try again",
+                "having a hard time",
+                "help you with something else",
+            )
+        )
+
+    @staticmethod
+    def _classify_no_media_error(reply_text: str, tool_mode: str) -> tuple[ErrorClass, str]:
+        low = " ".join((reply_text or "").split()).lower()
+        if any(
+            k in low
+            for k in (
+                "limit",
+                "quota",
+                "reached",
+                "try again later",
+                "high traffic",
+                "full capacity",
+                "lot of requests",
+            )
+        ):
+            return ErrorClass.QUOTA, "no"
+        # Check transient UI/backend failures BEFORE policy words so "Sorry, something went wrong." is retryable.
+        if any(
+            k in low
+            for k in (
+                "encountering an error",
+                "encountered an error",
+                "something went wrong",
+                "try something else",
+                "could you try again",
+                "having a hard time",
+                "help you with something else",
+            )
+        ):
+            return ErrorClass.PRE_SUBMIT, "no"
+        if any(k in low for k in ("can't", "cannot", "unable", "policy", "guidelines", "sorry")):
+            return ErrorClass.POLICY, "no"
+        return ErrorClass.POST_SUBMIT, ("maybe" if tool_mode == "video" else "no")
+
+    async def _ensure_model_mode(self, page: Any, target: str = "Auto") -> None:
+        picker = page.locator('button[aria-label*="mode picker" i]').first
+        if not await picker.count():
+            return
+        cur = (await picker.inner_text() or "").strip()
+        if cur.lower() == target.lower():
+            return
+        try:
+            await picker.click()
+            await page.wait_for_timeout(800)
+            item = (
+                page.locator('.cdk-overlay-pane [role="menuitemradio"], .cdk-overlay-pane [role="menuitem"]')
+                .filter(has_text=re.compile(rf"\b{re.escape(target)}\b", re.I))
+                .first
+            )
+            if await item.count():
+                await item.click()
+                await page.wait_for_timeout(800)
+                return
+        except Exception:
+            pass
+        await self._dismiss_overlays(page)
+        if await page.locator('.cdk-overlay-pane [role="menuitemradio"]').count():
+            await page.keyboard.press("Escape")
+
+    @staticmethod
+    async def _is_tool_mode_active(page: Any, tool_mode: str) -> bool:
+        deselect_selectors = {
+            "video": 'button[aria-label*="Deselect Videos" i], button[aria-label*="Deselect Create video" i]',
+            "image": 'button[aria-label*="Deselect Images" i], button[aria-label*="Deselect Create image" i]',
+            "music": 'button[aria-label*="Deselect Music" i], button[aria-label*="Deselect Create music" i]',
+        }
+        sel = deselect_selectors.get(tool_mode)
+        if sel and await page.locator(sel).count():
+            return True
+        try:
+            ph = await page.evaluate(
+                """() => {
+                    const c = document.querySelector('div[contenteditable="true"][role="textbox"], div.ql-editor');
+                    return c ? (c.getAttribute('data-placeholder') || c.getAttribute('aria-label') || '') : '';
+                }"""
+            )
+            return tool_mode in str(ph).lower()
+        except Exception:
+            return False
+
+    async def _activate_tool_mode(
+        self, page: Any, upload_tools_btn: Any, tool_mode: str
+    ) -> None:
+        if await self._is_tool_mode_active(page, tool_mode):
+            return
+        try:
+            await upload_tools_btn.wait_for(state="visible", timeout=10000)
+        except Exception:
+            pass
+        labels = GEMINI_TOOL_LABELS.get(tool_mode, ())
+        triggers = (
+            upload_tools_btn,
+            page.locator('button:has-text("Tools"), button[aria-label*="Tools" i]').first,
+        )
+        for attempt in range(2):
+            for trigger in triggers:
+                if not await trigger.count():
+                    continue
+                try:
+                    await trigger.click()
+                    await page.wait_for_timeout(800)
+                    if tool_mode == "music":
+                        # Try direct menu first, then expand "More tools" if absent.
+                        clicked_music = False
+                        for label in labels:
+                            await self._abort_if_menu_item_disabled(page, label, tool_mode)
+                            try:
+                                await self._click_menu_item(page, label)
+                                clicked_music = True
+                                break
+                            except ProviderError:
+                                raise
+                            except Exception:
+                                pass
+                        if not clicked_music:
+                            more = page.locator('button[aria-label="More tools"]').first
+                            if await more.count():
+                                await more.dispatch_event("click")
+                                await page.wait_for_timeout(1000)
+                                for label in labels:
+                                    await self._abort_if_menu_item_disabled(page, label, tool_mode)
+                                    try:
+                                        await self._click_menu_item(page, label)
+                                        clicked_music = True
+                                        break
+                                    except ProviderError:
+                                        raise
+                                    except Exception:
+                                        pass
+                    else:
+                        for label in labels:
+                            await self._abort_if_menu_item_disabled(page, label, tool_mode)
+                            try:
+                                await self._click_menu_item(page, label)
+                                break
+                            except ProviderError:
+                                raise
+                            except Exception:
+                                pass
+                    for _ in range(4):
+                        await page.wait_for_timeout(500)
+                        if await self._is_tool_mode_active(page, tool_mode):
+                            return
+                except ProviderError:
+                    raise
+                except Exception:
+                    pass
+                try:
+                    await page.keyboard.press("Escape")
+                    await page.wait_for_timeout(300)
+                except Exception:
+                    pass
+            if attempt == 0:
+                await page.wait_for_timeout(1500)
+        raise ProviderError(
+            f"Failed to activate Gemini Web '{tool_mode}' tool mode.",
+            error_class=ErrorClass.PRE_SUBMIT,
+            charged="no",
+        )
+
+    @staticmethod
+    async def _abort_if_menu_item_disabled(page: Any, name: str, tool_mode: str) -> None:
+        item = (
+            page.get_by_role("menuitemcheckbox", name=name)
+            .or_(page.get_by_role("menuitem", name=name))
+            .or_(page.get_by_role("button", name=name))
+        ).first
+        try:
+            if await item.count():
+                dis = await item.get_attribute("aria-disabled")
+                if isinstance(dis, str) and dis.strip().lower() == "true":
+                    raise ProviderError(
+                        f"Gemini Web '{tool_mode}' tool mode is disabled in UI (daily quota reached).",
+                        error_class=ErrorClass.QUOTA,
+                        charged="no",
+                    )
+        except ProviderError:
+            raise
+        except Exception:
+            pass
+
+    async def _upload_ref_files(
+        self, page: Any, upload_tools_btn: Any, ref_files: list[str]
+    ) -> None:
+        spinner_sel = 'mat-progress-spinner, mat-spinner, [role="progressbar"]'
+        baseline_spinners = await page.locator(spinner_sel).count()
+        inflight_uploads: set[int] = set()
+        completed_upload_ids = 0
+        any_upload_seen = False
+
+        def _is_upload_post(req: Any) -> bool:
+            method = str(getattr(req, "method", "") or "").upper()
+            url = str(getattr(req, "url", "") or "")
+            return method == "POST" and ("clients6.google.com/upload" in url or "/upload/" in url)
+
+        def _on_req(req: Any) -> None:
+            nonlocal any_upload_seen
+            if _is_upload_post(req):
+                any_upload_seen = True
+                inflight_uploads.add(id(req))
+
+        def _on_resp(resp: Any) -> None:
+            nonlocal completed_upload_ids
+            req = getattr(resp, "request", None)
+            if req is not None and _is_upload_post(req):
+                inflight_uploads.discard(id(req))
+                url = str(getattr(resp, "url", "") or "")
+                status = int(getattr(resp, "status", 0) or 0)
+                if "upload_id=" in url and 200 <= status < 300:
+                    completed_upload_ids += 1
+
+        def _on_req_failed(req: Any) -> None:
+            if _is_upload_post(req):
+                inflight_uploads.discard(id(req))
+
+        page.on("request", _on_req)
+        page.on("response", _on_resp)
+        page.on("requestfailed", _on_req_failed)
+        try:
+            # Prefer Gemini's visible "Upload files" menu + file chooser (matches human UI flow).
+            if await upload_tools_btn.count():
+                await upload_tools_btn.click()
+                await page.wait_for_timeout(800)
+
+            upload_item = (
+                page.locator(
+                    '.cdk-overlay-pane [role="menuitem"], '
+                    '.cdk-overlay-pane [role="menuitemcheckbox"], '
+                    '.cdk-overlay-pane button'
+                )
+                .filter(has_text=re.compile(r"upload\s+(?:files?|from\s+computer)", re.I))
+                .first
+            )
+            if await upload_item.count():
+                async with page.expect_file_chooser(timeout=10000) as fc_info:
+                    await upload_item.click()
+                chooser = await fc_info.value
+                await chooser.set_files(ref_files)
+            else:
+                # Legacy fallback when no Upload files menu item is present.
+                file_inp = page.locator('input[type="file"]').first
+                if not await file_inp.count():
+                    raise ProviderError(
+                        "Gemini Web reference image requested but Upload files menu item and file input were not found.",
+                        error_class=ErrorClass.PRE_SUBMIT,
+                        charged="no",
+                    )
+                await file_inp.set_input_files(ref_files)
+
+            await self._dismiss_overlays(page)
+            if await page.locator('.cdk-overlay-pane [role="menuitem"]').count():
+                await page.keyboard.press("Escape")
+
+            # Wait until attachment preview renders AND Gemini's 2-step upload completes + spinners drain.
+            preview_sel = (
+                'img.gem-attachment-style-img, '
+                'button[aria-label*="Remove attachment" i], '
+                'button[aria-label*="Remove file" i]'
+            )
+            start = time.monotonic()
+            deadline = start + 30.0
+            while time.monotonic() < deadline:
+                has_preview = bool(await page.locator(preview_sel).count())
+                curr_spinners = await page.locator(spinner_sel).count()
+                elapsed = time.monotonic() - start
+                if has_preview:
+                    if any_upload_seen:
+                        upload_done = (
+                            not inflight_uploads
+                            and completed_upload_ids >= len(ref_files)
+                            and curr_spinners <= baseline_spinners
+                        )
+                    else:
+                        upload_done = elapsed >= 4.5 and curr_spinners <= baseline_spinners
+                    if upload_done:
+                        await page.wait_for_timeout(1500)
+                        return
+                await page.wait_for_timeout(400)
+            raise ProviderError(
+                "Gemini Web reference image upload did not complete cleanly in composer.",
+                error_class=ErrorClass.PRE_SUBMIT,
+                charged="no",
+            )
+        finally:
+            if hasattr(page, "remove_listener"):
+                for ev, fn in (
+                    ("request", _on_req),
+                    ("response", _on_resp),
+                    ("requestfailed", _on_req_failed),
+                ):
+                    try:
+                        page.remove_listener(ev, fn)
+                    except Exception:
+                        pass
 
     @staticmethod
     async def _dismiss_overlays(page: Any) -> None:
@@ -538,9 +924,12 @@ class GeminiWebProvider:
 
     @staticmethod
     async def _click_menu_item(page: Any, name: str) -> None:
-        item = page.get_by_role("menuitemcheckbox", name=name).or_(
-            page.get_by_role("menuitem", name=name)
+        item = (
+            page.get_by_role("menuitemcheckbox", name=name)
+            .or_(page.get_by_role("menuitem", name=name))
+            .or_(page.get_by_role("button", name=name))
         )
+        await item.first.wait_for(state="visible", timeout=5000)
         try:
             await item.first.click(timeout=5000)
         except Exception:
@@ -556,28 +945,91 @@ class GeminiWebProvider:
         return media
 
     @staticmethod
-    async def _wait_for_answer(page: Any, before_count: int, timeout_s: int) -> dict[str, Any]:
+    async def _wait_for_answer(
+        page: Any,
+        before_count: int,
+        timeout_s: int,
+        *,
+        expected_kind: str | None = None,
+    ) -> dict[str, Any]:
         deadline = time.monotonic() + timeout_s
         quiet = 0
         state: dict[str, Any] = await page.evaluate(RESPONSE_JS)
         while time.monotonic() < deadline:
             await page.wait_for_timeout(1500)
             state = await page.evaluate(RESPONSE_JS)
-            writing = await page.locator('button[aria-label="Stop response"]').count()
-            has_media = bool(state.get("media"))
+            writing = await page.locator('button[aria-label*="Stop" i]').count()
+            media = state.get("media") or []
+            has_media = bool(media)
             spinner = (
                 0
                 if has_media
                 else await page.locator(
-                    "model-response mat-progress-spinner, model-response mat-spinner"
+                    "model-response mat-progress-spinner, model-response mat-spinner, model-response mat-progress-bar"
                 ).count()
             )
-            if int(state.get("count", 0)) > before_count and writing == 0 and spinner == 0:
-                quiet += 1
-            else:
+            ready = int(state.get("count", 0)) > before_count and writing == 0 and spinner == 0
+            if not ready:
                 quiet = 0
-            if quiet >= 2:
-                break
+                continue
+
+            if expected_kind == "video":
+                has_video = any(m.get("kind") == "video" for m in media)
+                if has_video:
+                    quiet += 1
+                    if quiet >= 2:
+                        break
+                    continue
+                low = (state.get("text") or "").lower()
+                if any(
+                    k in low
+                    for k in (
+                        "limit",
+                        "quota",
+                        "reached",
+                        "can't",
+                        "cannot",
+                        "unable",
+                        "sorry",
+                        "policy",
+                        "not available",
+                        "try again later",
+                        "high traffic",
+                        "full capacity",
+                        "lot of requests",
+                        "encountering an error",
+                        "encountered an error",
+                        "something went wrong",
+                        "try something else",
+                        "could you try again",
+                        "having a hard time",
+                        "help you with something else",
+                    )
+                ):
+                    quiet += 1
+                    if quiet >= 2:
+                        break
+                elif (not low.strip()) or any(
+                    k in low
+                    for k in (
+                        "generating",
+                        "creating",
+                        "working",
+                        "moment",
+                        "check back",
+                        "few minutes",
+                        "video",
+                    )
+                ):
+                    quiet = 0
+                else:
+                    quiet += 1
+                    if quiet >= 12:
+                        break
+            else:
+                quiet += 1
+                if quiet >= 2:
+                    break
         state["done"] = quiet >= 2
         return state
 
@@ -603,6 +1055,8 @@ class GeminiWebProvider:
                             raise RuntimeError(f"HTTP {resp.status}")
                         mime = (resp.headers.get("content-type") or "").split(";")[0].strip()
                         raw = await resp.body()
+                        if not raw or mime.lower().startswith("text/html"):
+                            raise RuntimeError(f"Unexpected media response mime={mime!r} bytes={len(raw)}")
                     except Exception:
                         if page is None:
                             raise
@@ -681,7 +1135,12 @@ class GeminiWebProvider:
                     if page.url != chat_url:
                         await page.goto(chat_url, wait_until="domcontentloaded")
                     await page.wait_for_timeout(3000)
-                    state = await self._wait_for_answer(page, 0, 90)
+                    state = await self._wait_for_answer(
+                        page,
+                        0,
+                        180 if expected_kind == "video" else 90,
+                        expected_kind=expected_kind,
+                    )
                     if not state.get("done"):
                         return []
                     return await self._download_media(
