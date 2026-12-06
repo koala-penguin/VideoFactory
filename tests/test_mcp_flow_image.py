@@ -8,6 +8,7 @@ from typing import Any
 
 import anyio
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 from PIL import Image
 
 import videofactory.mcp_server as mcp_server
@@ -102,10 +103,11 @@ def _extract_json_text(result: Any) -> dict[str, Any]:
 
 
 def _assert_tool_error(server: Any, arguments: dict[str, Any], expected_substr: str) -> None:
-    with pytest.raises(Exception) as exc_info:
+    with pytest.raises(ToolError) as exc_info:
         _call_tool(server, "vf_flow_image", arguments)
-    cause = exc_info.value.__cause__ or exc_info.value
-    assert expected_substr in str(cause), f"Expected {expected_substr!r} in {cause!r}"
+    assert expected_substr in str(exc_info.value), (
+        f"Expected {expected_substr!r} in client-visible ToolError: {exc_info.value!r}"
+    )
 
 
 def test_vf_flow_image_tool_registered(tmp_path: Path) -> None:

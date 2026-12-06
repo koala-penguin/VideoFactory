@@ -76,7 +76,12 @@ def run_flow_image(
                 resolved_refs.append(str(ref_path.resolve()))
             inputs["refs"] = resolved_refs
 
-        daily_attempts = int(os.environ.get("VF_MCP_DAILY_ATTEMPTS", "30"))
+        daily_attempts = int(
+            os.environ.get(
+                "VF_MCP_FLOW_IMAGE_DAILY_ATTEMPTS",
+                os.environ.get("VF_MCP_DAILY_ATTEMPTS", "200"),
+            )
+        )
         daily_budgets: dict[str, DailyBudgetConfig] = {
             "flow": DailyBudgetConfig(max_attempts=daily_attempts, max_credits=0.0)
         }

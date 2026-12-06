@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import anyio
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from . import __version__
 from .browser_guard import profile_dir
@@ -27,6 +28,16 @@ from .state import StateStore
 
 def default_workspace_root() -> Path:
     return Path(os.environ.get("VF_WORKSPACE", Path.cwd()))
+
+
+async def _run_tool(fn: Callable[[], str]) -> str:
+    """Run a blocking tool body in a worker thread and surface errors cleanly via ToolError."""
+    try:
+        return await anyio.to_thread.run_sync(fn)
+    except ToolError:
+        raise
+    except Exception as exc:
+        raise ToolError(f"{type(exc).__name__}: {exc}") from exc
 
 
 def build_provider_factory(root: Path, state: StateStore):
@@ -105,7 +116,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                     indent=2,
                 )
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     @server.tool()
     async def vf_comfy_status() -> str:
@@ -115,7 +126,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
             st = ComfyUIProvider().preflight()
             return json.dumps({"ready": st.ready, "detail": st.detail, "extra": st.extra}, indent=2)
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     @server.tool()
     async def vf_plan(manifest_path: str) -> str:
@@ -145,7 +156,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                     indent=2,
                 )
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     @server.tool()
     async def vf_run(manifest_path: str) -> str:
@@ -158,7 +169,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                 outputs = orch.run(manifest)
                 return json.dumps({k: [str(p) for p in v] for k, v in outputs.items()}, indent=2)
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     @server.tool()
     async def vf_status(project: str | None = None) -> str:
@@ -175,7 +186,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                     indent=2,
                 )
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     @server.tool()
     async def vf_chatgpt_image(
@@ -215,7 +226,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                     indent=2,
                 )
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     @server.tool()
     async def vf_gemini_web(
@@ -267,7 +278,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                     indent=2,
                 )
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     @server.tool()
     async def vf_flow_image(
@@ -303,7 +314,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
             )
             return json.dumps(payload, indent=2)
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     @server.tool()
     async def vf_assemble(
@@ -325,7 +336,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
             )
             return json.dumps({"file": str(out)}, indent=2)
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     @server.tool()
     async def vf_circuit_breaker_status() -> str:
@@ -335,7 +346,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
             with StateStore(root / "state.sqlite") as state:
                 return json.dumps(state.list_circuit_breakers(), indent=2)
 
-        return await anyio.to_thread.run_sync(_sync)
+        return await _run_tool(_sync)
 
     return server
 
