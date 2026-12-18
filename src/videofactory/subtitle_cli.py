@@ -114,6 +114,8 @@ def subtitle_build(
     out = out_file or default_output_path(script, fmt, lang)
     if out.suffix.lower() != f".{fmt}":
         raise click.BadParameter(f"output {out.name} does not end in .{fmt}", param_hint="--out")
+    if out.resolve() == script.resolve():
+        raise click.BadParameter("output would overwrite the script; pass a different --out", param_hint="--out")
     try:
         lines = read_script_lines(script)
     except UnicodeDecodeError as exc:

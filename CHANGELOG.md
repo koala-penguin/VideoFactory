@@ -41,7 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `vf subtitle burn VIDEO SUBS --out OUT` (and `burn_subtitles()` in `src/videofactory/subtitle_burn.py`) rewrites SRT or ASS subtitles as ASS sized to the video's own resolution and burns them in with libx264 (`--crf`, `--preset`), copying audio streams untouched.
   - FFmpeg runs inside a private temp folder and loads `subs.ass` by relative name, so Windows drive letters, spaces and quotes in paths never need filtergraph escaping.
   - `--font` picks an installed font (for Korean, Japanese or Chinese, a CJK font such as "Malgun Gothic" or "Noto Sans CJK KR"); `--font-size` overrides the default 5% of video height. Location titles from ASS input stay top-left.
-  - `vf subtitle build` reports a non-UTF-8 script as a clean error and `vf subtitle convert` rejects a non-finite `--shift` (review fixes).
+  - `vf subtitle build` reports a non-UTF-8 script as a clean error and `vf subtitle convert` rejects a non-finite `--shift`; `vf subtitle build` refuses to write over its own script (for example a script named `film.srt`) (review fixes).
   - 4 tests in `tests/test_subtitle_burn.py` render a tiny lavfi clip and check pixels where the dialogue and title should appear (skipped when FFmpeg has no libass).
 
 ### Changed & Fixed

@@ -116,3 +116,13 @@ def test_build_rejects_non_utf8_script_and_convert_rejects_non_finite_shift(tmp_
     for value in ("inf", "nan", "-inf"):
         res = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--shift", value])
         assert res.exit_code != 0 and "finite" in res.output
+
+
+def test_build_refuses_to_overwrite_its_own_script(tmp_path: Path) -> None:
+    script = tmp_path / "film.srt"
+    original = "Hello there.\nSecond line.\n"
+    script.write_text(original, encoding="utf-8")
+    result = CliRunner().invoke(main, ["subtitle", "build", str(script)])
+    assert result.exit_code != 0
+    assert "overwrite" in result.output
+    assert script.read_text(encoding="utf-8") == original
