@@ -1,0 +1,35 @@
+# Offline subtitle demo: a synthetic clip with Korean subtitles and a location title burned in.
+# Needs only FFmpeg with libass (most builds) and Pillow; no logins, credits or GPU.
+#
+#   vf --workspace ./local/subs run examples/hello_subtitles.yaml
+#
+# The video.subtitle step returns the burned MP4 first and a sidecar .srt second.
+name: hello_subtitles
+account: default
+routing_mode: local_first
+
+steps:
+  - name: clip
+    type: video.synthetic
+    backend: local
+    params:
+      pattern: testsrc2
+      duration: 6
+      width: 1280
+      height: 720
+      fps: 30
+      tone_hz: 440
+
+  - name: subtitled
+    type: video.subtitle
+    backend: local
+    inputs:
+      video: step:clip
+    params:
+      # Use a font with Korean glyphs on your machine, e.g. "Malgun Gothic" or "Noto Sans CJK KR".
+      font: "Noto Sans CJK KR"
+      script: |
+        @title 서울, 2049년
+        비가 그친 뒤에도 도시는 잠들지 않았다.
+        @at 3.2
+        오늘 밤, 모든 것이 바뀐다.

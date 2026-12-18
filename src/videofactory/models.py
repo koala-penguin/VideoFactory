@@ -50,6 +50,25 @@ def _parse_routing_table(section: dict[str, Any] | None) -> dict[str, dict[str, 
     return parsed
 
 
+def model_spec_from_config(model_id: str, cfg: dict[str, Any]) -> ModelSpec:
+    """Build a :class:`ModelSpec` from one ``models.yaml``-style entry."""
+    return ModelSpec(
+        id=model_id,
+        backend=cfg["backend"],
+        task_types=tuple(cfg.get("task_types", [])),
+        cost_tier=cfg["cost_tier"],
+        cost_class=cfg.get("cost_class", "free"),
+        cli_model=cfg.get("cli_model"),
+        tool_mode=cfg.get("tool_mode"),
+        upscale_model=cfg.get("upscale_model"),
+        max_duration_s=cfg.get("max_duration_s"),
+        max_refs=cfg.get("max_refs"),
+        retires_on=cfg.get("retires_on"),
+        replacement=cfg.get("replacement"),
+        notes=cfg.get("notes", ""),
+    )
+
+
 class ModelRegistry:
     """Loads models.yaml and provides Cloud-First / Local-First fallback routing."""
 
@@ -60,25 +79,7 @@ class ModelRegistry:
         self.models: dict[str, ModelSpec] = {}
         self.aliases: dict[str, str] = {}
         for model_id, cfg in (raw.get("models") or {}).items():
-            spec = ModelSpec(
-                id=model_id,
-                backend=cfg["backend"],
-                task_types=tuple(cfg.get("task_types", [])),
-                cost_tier=cfg["cost_tier"],
-                cost_class=cfg.get("cost_class", "free"),
-                cli_model=cfg.get("cli_model"),
-                tool_mode=cfg.get("tool_mode"),
-                upscale_model=cfg.get("upscale_model"),
-                max_duration_s=cfg.get("max_duration_s"),
-                max_refs=cfg.get("max_refs"),
-                retires_on=cfg.get("retires_on"),
-                replacement=cfg.get("replacement"),
-                notes=cfg.get("notes", ""),
-            )
-            self.models[model_id] = spec
-            if spec.cli_model:
-                self.aliases[spec.cli_model] = model_id
-                self.aliases[f"{spec.backend}:{spec.cli_model}"] = model_id
+            self._add(model_spec_from_config(model_id, cfg))
 
         self.cloud_first_routing = _parse_routing_table(raw.get("cloud_first_routing"))
         local_raw = raw.get("local_first_routing") or raw.get("frugal_routing")
@@ -87,6 +88,32 @@ class ModelRegistry:
         self.frugal_routing = {
             k: list(v.get("default", [])) for k, v in self.local_first_routing.items()
         }
+
+    def _add(self, spec: ModelSpec) -> None:
+        self.models[spec.id] = spec
+        if spec.cli_model:
+            self.aliases[spec.cli_model] = spec.id
+            self.aliases[f"{spec.backend}:{spec.cli_model}"] = spec.id
+
+    def register_models(self, specs: list[ModelSpec]) -> None:
+        """Add extra models (e.g. from provider plugins) after the built-in ones.
+
+        All-or-nothing: if any id or ``cli_model`` alias is already taken (or repeated within
+        ``specs``), nothing is added and :class:`ModelValidationError` is raised. Registered
+        models are not in the routing tables, so ``route_chain`` lists them after the built-ins.
+        """
+        taken = set(self.models) | set(self.aliases)
+        new_names: set[str] = set()
+        for spec in specs:
+            names = {spec.id}
+            if spec.cli_model:
+                names |= {spec.cli_model, f"{spec.backend}:{spec.cli_model}"}
+            clash = sorted(names & (taken | new_names))
+            if clash:
+                raise ModelValidationError(f"Model '{spec.id}' clashes with existing model name(s): {', '.join(clash)}")
+            new_names |= names
+        for spec in specs:
+            self._add(spec)
 
     def resolve(self, model_ref: str) -> ModelSpec:
         ref_lower = model_ref.lower()

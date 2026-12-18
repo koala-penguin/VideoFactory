@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vf-example-plugin"
+version = "0.1.0"
+description = "Minimal VideoFactory provider plugin: renders flat-colour PNG cards offline"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["videofactory", "pillow>=10"]
+
+# The entry-point name is the backend name used in manifests and models.
+[project.entry-points."videofactory.providers"]
+solid_card = "vf_example_plugin:create_provider"
+
+[tool.setuptools.packages.find]
+where = ["src"]

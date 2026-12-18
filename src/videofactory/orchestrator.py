@@ -877,7 +877,80 @@ class Orchestrator:
                 direction=str(p.get("direction", "horizontal")),
             )
             return [out]
+        if step.step_type == "video.subtitle":
+            return self._run_subtitle_step(step, out_dir)
         raise ProviderError(
             f"Unsupported local step_type '{step.step_type}'",
             error_class=ErrorClass.PRE_SUBMIT,
         )
+
+    @staticmethod
+    def _run_subtitle_step(step: StepSpec, out_dir: Path) -> list[Path]:
+        """Burn subtitles into ``inputs.video``; returns the MP4 and a sidecar SRT of the cues.
+
+        Subtitles come from ``inputs.subtitles`` (an .srt/.ass file or ``step:`` output) or from an
+        inline ``params.script`` written like a ``vf subtitle build`` script (one line per
+        subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both.
+        """
+        from .subtitle_burn import BurnError, burn_subtitles
+        from .subtitles import SubtitleError, parse_script, read_subtitles, write_subtitles
+
+        p = step.params
+
+        def _bad(msg: str) -> ProviderError:
+            return ProviderError(
+                f"Step '{step.name}': {msg}", error_class=ErrorClass.PRE_SUBMIT, charged="no"
+            )
+
+        video = step.inputs.get("video")
+        if not isinstance(video, str) or not video:
+            raise _bad("inputs.video must name a video file or step output")
+        subs_in = step.inputs.get("subtitles")
+        script = p.get("script")
+        if (subs_in is None) == (script is None):
+            raise _bad("give exactly one of inputs.subtitles or params.script")
+        timing_keys = ("cps", "min_duration", "max_duration", "gap", "max_width", "max_lines")
+        try:
+            if script is not None:
+                if not isinstance(script, str):
+                    raise _bad("params.script must be text")
+                timing = {k: p[k] for k in timing_keys if k in p}
+                cues = parse_script(
+                    script,
+                    start=float(p.get("start", 0.0)),
+                    title_duration=float(p.get("title_duration", 3.0)),
+                    **timing,
+                )
+            else:
+                if not isinstance(subs_in, str) or Path(subs_in).suffix.lower() not in (".srt", ".ass"):
+                    raise _bad("inputs.subtitles must be an .srt or .ass file")
+                cues = read_subtitles(Path(subs_in))
+        except (SubtitleError, TypeError, ValueError, UnicodeDecodeError) as exc:
+            if isinstance(exc, ProviderError):
+                raise
+            raise _bad(f"bad subtitles: {exc}") from exc
+        if not cues:
+            raise _bad("no subtitle lines")
+
+        stem = f"{step.step_id}_{step.name}"
+        srt = out_dir / f"{stem}.srt"
+        write_subtitles(cues, srt)
+        ass = out_dir / f"{stem}.ass"
+        write_subtitles(cues, ass)
+        out = out_dir / f"{stem}.mp4"
+        try:
+            font_size = p.get("font_size")
+            burn_subtitles(
+                Path(video),
+                ass,
+                out,
+                font=str(p.get("font", "Arial")),
+                font_size=int(font_size) if font_size is not None else None,
+                crf=int(p.get("crf", 18)),
+                preset=str(p.get("preset", "medium")),
+            )
+        except BurnError as exc:
+            raise _bad(str(exc)) from exc
+        finally:
+            ass.unlink(missing_ok=True)
+        return [out, srt]

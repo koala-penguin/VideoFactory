@@ -16,7 +16,15 @@ from .browser_guard import profile_dir
 from .flow_image import run_flow_image
 from .manifest import DailyBudgetConfig, ProjectManifest, StepManifest, load_manifest
 from .orchestrator import Orchestrator
-from .providers.base import Provider
+from .models import ModelRegistry
+from .plugins import (
+    PluginDiscovery,
+    create_plugin_provider,
+    discover_provider_plugins,
+    plugin_context,
+    register_plugin_models,
+)
+from .providers.base import Provider, ProviderError
 from .providers.chatgpt_web import ChatGPTWebProvider
 from .providers.comfyui import ComfyUIProvider
 from .providers.flow import FlowProvider, default_gflow_exe
@@ -40,8 +48,14 @@ async def _run_tool(fn: Callable[[], str]) -> str:
         raise ToolError(f"{type(exc).__name__}: {exc}") from exc
 
 
-def build_provider_factory(root: Path, state: StateStore):
+def build_provider_factory(root: Path, state: StateStore, plugins: PluginDiscovery | None = None):
     profiles = root / "profiles"
+    discovered: list[PluginDiscovery] = [plugins] if plugins is not None else []
+
+    def _plugins() -> PluginDiscovery:
+        if not discovered:
+            discovered.append(discover_provider_plugins())
+        return discovered[0]
 
     def _factory(backend: str, account: str) -> Provider:
         acct = account or "default"
@@ -72,6 +86,9 @@ def build_provider_factory(root: Path, state: StateStore):
                 work_dir=root / "outputs" / "notebooklm",
                 workspace_root=root,
             )
+        plugin = _plugins().plugins.get(backend)
+        if plugin is not None:
+            return create_plugin_provider(plugin, plugin_context(root, backend, acct))
         raise KeyError(f"Unknown backend '{backend}'")
 
     return _factory
@@ -79,15 +96,23 @@ def build_provider_factory(root: Path, state: StateStore):
 
 def build_orchestrator(root: Path, state: StateStore) -> Orchestrator:
     factory = build_provider_factory(root, state)
+    registry = ModelRegistry()
+    plugins = register_plugin_models(registry, discover_provider_plugins())
     providers = {
         name: factory(name, "default")
         for name in ("comfyui", "flow", "chatgpt_web", "gemini_web", "notebooklm")
     }
+    for name in sorted(plugins.plugins):
+        try:
+            providers[name] = factory(name, "default")
+        except ProviderError:
+            continue  # reported by `vf plugins`; a broken plugin must not break the built-ins
     return Orchestrator(
         workspace_root=root,
         state_store=state,
         providers=providers,
         provider_factory=factory,
+        registry=registry,
         jitter_range=(2.0, 5.0),
     )
 

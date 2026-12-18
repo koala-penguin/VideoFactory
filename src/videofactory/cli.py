@@ -22,6 +22,7 @@ from .providers.local_media import assemble_video
 from .providers.notebooklm import default_nlm_exe
 from .state import StateStore
 from .studio import create_app
+from .subtitle_cli import subtitle
 
 console = Console(stderr=True)
 
@@ -320,3 +321,92 @@ def flow_image(
 def mcp(ctx: click.Context) -> None:
     """Run the unified VideoFactory stdio MCP server."""
     run_mcp(ctx.obj["workspace"])
+
+
+
+@main.command("plugins")
+def plugins_cmd() -> None:
+    """List third-party provider plugins (entry-point group `videofactory.providers`)."""
+    from rich.markup import escape
+
+    from .models import ModelRegistry
+    from .plugins import (
+        DISABLE_ENV,
+        ENTRY_POINT_GROUP,
+        discover_provider_plugins,
+        plugins_disabled,
+        register_plugin_models,
+    )
+
+    out = Console()
+    if plugins_disabled():
+        out.print(f"Provider plugins are disabled ({DISABLE_ENV} is set).")
+        return
+    found = register_plugin_models(ModelRegistry(), discover_provider_plugins())
+    if not found.plugins and not found.problems:
+        out.print(f"No provider plugins installed (entry-point group '{ENTRY_POINT_GROUP}').")
+        return
+    table = Table(title="VideoFactory Provider Plugins")
+    table.add_column("Backend")
+    table.add_column("Status")
+    table.add_column("Models")
+    table.add_column("Source")
+    for name, plugin in sorted(found.plugins.items()):
+        models = ", ".join(m.id for m in plugin.models) or "-"
+        table.add_row(escape(name), "[green]loaded[/green]", escape(models), escape(plugin.source))
+    for problem in found.problems:
+        table.add_row(
+            escape(problem.name), f"[red]skipped[/red]: {escape(problem.error)}", "-", escape(problem.source)
+        )
+    out.print(table)
+
+
+DEMO_MANIFEST = "hello_offline.yaml"
+
+
+@main.command()
+@click.option("--plan-only", is_flag=True, help="Print the plan without rendering.")
+@click.option(
+    "--save-manifest",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Also save the demo manifest to this file, to edit and run with `vf run`.",
+)
+@click.pass_context
+def demo(ctx: click.Context, plan_only: bool, save_manifest: Path | None) -> None:
+    """Render the no-login offline demo MP4 (FFmpeg + Pillow only); works from any install."""
+    from importlib.resources import as_file, files
+
+    from .providers.local_media import find_ffmpeg_bin
+
+    root: Path = ctx.obj["workspace"]
+    out = Console()
+    source = files("videofactory") / "examples" / DEMO_MANIFEST
+    if save_manifest is not None:
+        if save_manifest.exists():
+            raise click.ClickException(f"{save_manifest} already exists; choose another --save-manifest path.")
+        save_manifest.parent.mkdir(parents=True, exist_ok=True)
+        save_manifest.write_bytes(source.read_bytes())
+        out.print(f"Saved the demo manifest to {save_manifest}")
+    with as_file(source) as manifest_path:
+        manifest = load_manifest(manifest_path)
+    if not plan_only:
+        try:
+            find_ffmpeg_bin("ffmpeg")
+            find_ffmpeg_bin("ffprobe")
+        except FileNotFoundError as exc:
+            raise click.ClickException(f"{exc}. Install FFmpeg to render the demo.") from exc
+    with StateStore(root / "state.sqlite") as state:
+        orch = build_orchestrator(root, state)
+        steps = orch.plan(manifest)
+        if plan_only:
+            for s in steps:
+                status = "CACHED" if s.cached else "RUN"
+                out.print(f"{s.name}: {s.model_id} ({s.backend}) {status}")
+            return
+        outputs = orch.run(manifest)
+    final = outputs["final_cut"][0]
+    out.print(f"[green]Rendered the offline demo:[/green] {final}")
+
+
+main.add_command(subtitle)

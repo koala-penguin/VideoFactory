@@ -26,6 +26,67 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Multi-Agent Support & Documentation**:
   - Added `CLAUDE.md` (`@AGENTS.md` bridge) for Claude Code workspace rule inheritance.
   - Added portable open-source setup guide [docs/MULTI_AGENT_AND_COMFYUI.md](docs/MULTI_AGENT_AND_COMFYUI.md) covering Antigravity, Claude Code, OpenAI Codex, all 10 MCP tools, and ComfyUI custom node + workflow installation.
+- **Multi-Language Subtitle Engine, core library (`src/videofactory/subtitles.py`)** *(roadmap: `vf subtitle`, part 1)*:
+  - `Cue` model with validated timing, SRT and ASS read/write (`parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`/`write_subtitles` by file suffix), tolerant of BOMs, CRLF, missing SRT indexes and `.` millisecond separators.
+  - Width-aware wrapping that counts wide CJK characters as two columns, balances two-line subtitles, keeps Hangul words whole, breaks Chinese/Japanese between characters and never starts a line with closing punctuation.
+  - `auto_time()` reading-speed timing (columns per second, min/max duration, gaps) that splits long lines into several cues, plus `shift_cues()` and `validate_cues()` (overlaps, reading speed).
+  - Location titles (`location_title()`) render top-left in their own ASS `Title` style; ASS sizes and margins scale with the video height, and user text cannot inject ASS override tags.
+  - 28 offline tests in `tests/test_subtitles.py`.
+- **`vf subtitle build` and `vf subtitle convert` CLI** *(roadmap: `vf subtitle`, part 2)*:
+  - `vf subtitle build SCRIPT` times a plain-text script (one subtitle per line, `#` comments) by reading speed and writes `.srt` or `.ass`; `--lang ko` names the output `film.ko.srt`, and `--cps`, `--start`, `--gap`, `--min-duration`, `--max-duration`, `--max-width`, `--max-lines` tune timing and wrapping.
+  - `vf subtitle convert SOURCE` converts between `.srt` and `.ass`, with `--shift` to retime every cue and `--max-cps` reading-speed warnings. ASS output takes `--width`, `--height` and `--font`.
+  - Subtitle cues now reject non-finite times, ASS timestamps reject minutes or seconds above 59, and `shift_cues()` drops cues that round to zero length (review fixes).
+  - 8 CLI tests in `tests/test_subtitle_cli.py`.
+- **`vf subtitle burn` FFmpeg/libass hard-burn** *(roadmap: `vf subtitle`, part 3)*:
+  - `vf subtitle burn VIDEO SUBS --out OUT` (and `burn_subtitles()` in `src/videofactory/subtitle_burn.py`) rewrites SRT or ASS subtitles as ASS sized to the video's own resolution and burns them in with libx264 (`--crf`, `--preset`), copying audio streams untouched.
+  - FFmpeg runs inside a private temp folder and loads `subs.ass` by relative name, so Windows drive letters, spaces and quotes in paths never need filtergraph escaping.
+  - `--font` picks an installed font (for Korean, Japanese or Chinese, a CJK font such as "Malgun Gothic" or "Noto Sans CJK KR"); `--font-size` overrides the default 5% of video height. Location titles from ASS input stay top-left.
+  - `vf subtitle build` reports a non-UTF-8 script as a clean error and `vf subtitle convert` rejects a non-finite `--shift`; `vf subtitle build` refuses to write over its own script (for example a script named `film.srt`) (review fixes).
+  - 4 tests in `tests/test_subtitle_burn.py` render a tiny lavfi clip and check pixels where the dialogue and title should appear (skipped when FFmpeg has no libass).
+- **Subtitle script directives and docs** *(roadmap: `vf subtitle`, part 4, completes the item)*:
+  - `parse_script()` and `vf subtitle build` understand `@at 12.5` (start the next subtitle at a scene cut) and `@title Seoul, 2049` / `@title(4) Seoul` (top-left location titles that overlay the dialogue), with `--title-duration` and line-numbered errors.
+  - New guide [docs/SUBTITLES.md](docs/SUBTITLES.md), a README quickstart, and the roadmap box ticked.
+  - 14 more tests in `tests/test_subtitles.py` and `tests/test_subtitle_cli.py`.
+- **Provider Plugin SDK, entry-point discovery** *(roadmap: Provider Plugin SDK, part 1)*:
+  - Third-party packages can register providers in the `videofactory.providers` entry-point group (`src/videofactory/plugins.py`). The entry-point name is the backend name, and its factory is called with a `ProviderContext` (workspace root, account, `outputs/<backend>` work dir, profiles dir).
+  - Plugin providers are built on demand by the same provider factory as the built-ins and listed by `vf doctor`; `vf plugins` shows loaded and skipped plugins with the reason.
+  - Plugins can't replace built-in backends, names must be lowercase identifiers, duplicate names are dropped, import or construction errors and providers missing a protocol method or with a mismatched `name` fail as `PRE_SUBMIT` with `charged="no"` without affecting other backends, and `VF_DISABLE_PLUGINS=1` turns discovery off.
+  - 7 tests in `tests/test_plugins.py`.
+
+- **Provider Plugin SDK, plugin models in the router** *(roadmap: Provider Plugin SDK, part 2)*:
+  a plugin factory can declare `vf_models` with `models.yaml`-style entries (ids must start with
+  `<backend>:`, `task_types`, `cost_tier` and `cost_class` required, unknown keys rejected). The
+  orchestrator adds them to its `ModelRegistry` through the new all-or-nothing
+  `ModelRegistry.register_models()`, routes them after the built-in models, and drops (and reports)
+  a plugin whose model id or `cli_model` alias would take over an existing one. `vf plugins` now
+  lists each plugin's models.
+
+- **Provider Plugin SDK, guide and example plugin** *(roadmap: Provider Plugin SDK, part 3)*:
+  new [docs/PLUGINS.md](docs/PLUGINS.md) (protocol, error classes and credit safety, factory,
+  `vf_models`, entry points, `vf plugins`, safety) and a runnable example package
+  `examples/plugins/vf-example-plugin/` (`solid_card:flat`, flat-colour PNG cards rendered
+  locally with Pillow). 3 tests in `tests/test_example_plugin.py` load it from its own
+  `pyproject.toml` entry point and run it end to end through the orchestrator, offline.
+
+- **`vf demo` and packaging checks** *(prepares roadmap: PyPI / `pipx install`)*: the offline
+  demo manifest now ships inside the package, so `vf demo` renders the no-login MP4 from any
+  install without a repo checkout (`--plan-only`, `--save-manifest` that never overwrites, a clear
+  message when FFmpeg is missing). New `tests/test_packaging.py` (7 tests) checks every data file
+  under `src/videofactory` is declared as package data and the packaged manifest matches
+  `examples/hello_offline.yaml`; CI now builds the wheel, installs it into a clean venv and runs
+  `vf demo` there (Linux).
+
+- **`video.subtitle` manifest step**: burns subtitles into any pipeline video (model
+  `local:ffmpeg-subtitle`, routed in both cloud-first and local-first modes) from an `.srt`/`.ass`
+  input or an inline `params.script` with `@at`/`@title` directives; returns the burned MP4 and a
+  sidecar `.srt`, bad input fails as `PRE_SUBMIT` before FFmpeg runs, and re-runs are cache hits.
+  New `examples/hello_subtitles.yaml`, `docs/SUBTITLES.md` section 5, and 11 tests in
+  `tests/test_subtitle_step.py`.
+
+- **Location titles survive in `.srt`**: SRT output now marks `Title` cues with a leading
+  `{\an7}` tag (top-left in VLC, mpv, libass and most players) and `parse_srt` reads it back, so
+  SRT to ASS conversion, `vf subtitle burn` from an `.srt` and the `video.subtitle` sidecar keep
+  titles top-left. Other `{\anN}` tags stay plain text. 2 tests.
 
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.

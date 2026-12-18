@@ -1,0 +1,61 @@
+# No-login offline demo: renders a short MP4 end to end with zero browser logins,
+# zero cloud credits, no GPU and no network. Only FFmpeg (on PATH) and Pillow are used.
+#
+#   vf --workspace ./local/hello run examples/hello_offline.yaml
+#
+# Every step runs on the built-in `local` backend:
+#   image.synthetic -> local:pillow-synth   (text-free gradient title card, PNG)
+#   video.synthetic -> local:ffmpeg-synth   (lavfi test pattern + 48 kHz stereo sine tone)
+#   video.assemble  -> local:ffmpeg-assemble (normalize, concat, 48 kHz AAC MP4)
+#
+# Outputs land in <workspace>/assets/ and <workspace>/outputs/local/, both git-ignored.
+# Re-running is a cache hit: the SHA-256 asset cache returns the finished MP4 instantly.
+name: hello_offline
+account: default
+routing_mode: local_first
+
+steps:
+  - name: title_card
+    type: image.synthetic
+    backend: local
+    params:
+      width: 1280
+      height: 720
+      color_a: "#1B2A4A"
+      color_b: "#F2A65A"
+      direction: horizontal
+
+  - name: color_bars
+    type: video.synthetic
+    backend: local
+    params:
+      pattern: smptehdbars
+      duration: 2
+      width: 1280
+      height: 720
+      fps: 30
+      tone_hz: 440
+
+  - name: motion_pattern
+    type: video.synthetic
+    backend: local
+    params:
+      pattern: testsrc2
+      duration: 3
+      width: 1280
+      height: 720
+      fps: 30
+      tone_hz: 660
+
+  - name: final_cut
+    type: video.assemble
+    backend: local
+    inputs:
+      clips:
+        - step:title_card
+        - step:color_bars
+        - step:motion_pattern
+    params:
+      width: 1280
+      height: 720
+      fps: 30

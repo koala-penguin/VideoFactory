@@ -105,6 +105,13 @@ models:
     cost_class: free
     notes: "Pillow text-free gradient cards (no-login offline demo)"
 
+  local:ffmpeg-subtitle:
+    backend: local
+    task_types: ["video.subtitle"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Burn SRT/ASS or an inline subtitle script into a video (FFmpeg/libass), audio copied"
+
   # --- Tier 1: Cloud Web Quotas ---
   flow:nano2:
     backend: flow
@@ -289,6 +296,8 @@ cloud_first_routing:
     default: ["local:ffmpeg-synth"]
   image.synthetic:
     default: ["local:pillow-synth"]
+  video.subtitle:
+    default: ["local:ffmpeg-subtitle"]
   # Research & NotebookLM studio
   research.script:
     default: ["notebooklm:research"]
@@ -328,6 +337,8 @@ local_first_routing:
     default: ["local:ffmpeg-synth"]
   image.synthetic:
     default: ["local:pillow-synth"]
+  video.subtitle:
+    default: ["local:ffmpeg-subtitle"]
   research.script:
     default: ["notebooklm:research"]
   audio.overview:
