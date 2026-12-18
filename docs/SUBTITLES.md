@@ -81,8 +81,9 @@ MP4 first and a sidecar `.srt` second, and re-runs are cache hits.
         오늘 밤, 모든 것이 바뀐다.
 ```
 
-Try it with `vf --workspace ./local/subs run examples/hello_subtitles.yaml`. The sidecar `.srt`
-has no styles, so players show location titles there as ordinary subtitles.
+Try it with `vf --workspace ./local/subs run examples/hello_subtitles.yaml`. In the sidecar
+`.srt` (and any `.srt` VideoFactory writes), location titles start with the `{\an7}` tag, so VLC,
+mpv and most players show them top-left too, and converting back to `.ass` keeps their style.
 
 ## Python API
 

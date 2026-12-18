@@ -83,6 +83,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   New `examples/hello_subtitles.yaml`, `docs/SUBTITLES.md` section 5, and 11 tests in
   `tests/test_subtitle_step.py`.
 
+- **Location titles survive in `.srt`**: SRT output now marks `Title` cues with a leading
+  `{\an7}` tag (top-left in VLC, mpv, libass and most players) and `parse_srt` reads it back, so
+  SRT to ASS conversion, `vf subtitle burn` from an `.srt` and the `video.subtitle` sidecar keep
+  titles top-left. Other `{\anN}` tags stay plain text. 2 tests.
+
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.
 - **Gemini Web Provider Resilience**: Improved `src/videofactory/providers/gemini_web.py` with same-session `"try again"` recovery and media capture hardening, plus expanded unit test coverage in `tests/test_gemini_web.py`.

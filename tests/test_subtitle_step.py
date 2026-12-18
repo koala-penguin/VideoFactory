@@ -95,7 +95,7 @@ def test_example_manifest_burns_subtitles_end_to_end(tmp_path: Path) -> None:
             "비가 그친 뒤에도 도시는 잠들지 않았다.",
             "오늘 밤, 모든 것이 바뀐다.",
         }
-        assert by_text["서울, 2049년"].start == 0.0
+        assert by_text["서울, 2049년"].start == 0.0 and by_text["서울, 2049년"].style == "Title"
         assert by_text["오늘 밤, 모든 것이 바뀐다."].start == pytest.approx(3.2)
         assert not list((tmp_path / "outputs" / "local").glob("*.ass"))
         assert all(p.cached for p in orch.plan(manifest))

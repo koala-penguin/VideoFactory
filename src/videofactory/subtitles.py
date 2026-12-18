@@ -378,12 +378,21 @@ def parse_srt_time(value: str) -> float:
     return round(int(h) * 3600 + int(m) * 60 + int(s) + ms / 1000, 3)
 
 
+SRT_TITLE_TAG = "{\\an7}"  # top-left position tag understood by VLC, mpv, libass and most players
+
+
 def to_srt(cues: Iterable[Cue]) -> str:
-    """Serialize cues as SubRip, ordered by start time and numbered from 1."""
+    """Serialize cues as SubRip, ordered by start time and numbered from 1.
+
+    SubRip has no styles, so cues in the ``Title`` style get a leading ``{\\an7}`` tag, which
+    players show top-left like the burned location title; :func:`parse_srt` reads it back.
+    """
     blocks = []
     ordered = sorted(cues, key=lambda c: (c.start, c.end))
     for number, cue in enumerate(ordered, start=1):
         text = "\n".join(line for line in cue.text.splitlines() if line.strip())
+        if cue.style == "Title":
+            text = SRT_TITLE_TAG + text
         blocks.append(f"{number}\n{format_srt_time(cue.start)} --> {format_srt_time(cue.end)}\n{text}\n")
     return "\n".join(blocks)
 
@@ -413,8 +422,12 @@ def parse_srt(text: str) -> list[Cue]:
             i += 1
         if not body:
             continue
+        style = "Default"
+        if body[0].startswith(SRT_TITLE_TAG):
+            body[0] = body[0][len(SRT_TITLE_TAG):].lstrip()
+            style = "Title"
         try:
-            cues.append(Cue(start=start, end=end, text="\n".join(body)))
+            cues.append(Cue(start=start, end=end, text="\n".join(body), style=style))
         except SubtitleError as exc:
             raise SubtitleError(f"Line {block_line}: {exc}") from exc
     return cues

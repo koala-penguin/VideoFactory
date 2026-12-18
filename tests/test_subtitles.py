@@ -327,3 +327,33 @@ def test_parse_script_rejects_bad_title_duration_and_allows_empty() -> None:
     with pytest.raises(SubtitleError):
         parse_script("x\n", title_duration=0)
     assert parse_script("# nothing here\n\n") == []
+
+
+def test_srt_keeps_location_titles_top_left_with_an7() -> None:
+    from videofactory.subtitles import SRT_TITLE_TAG
+
+    cues = [location_title("서울, 2049년", 0.0, 3.0), Cue(0.5, 2.0, "비가 그쳤다.\n도시는 깨어 있다.")]
+    text = to_srt(cues)
+    assert "1\n00:00:00,000 --> 00:00:03,000\n{\\an7}서울, 2049년\n" in text
+    assert text.count(SRT_TITLE_TAG) == 1
+    back = parse_srt(text)
+    assert back == sorted(cues, key=lambda c: (c.start, c.end))
+    assert parse_srt(to_srt(back)) == back
+    # Converting the SRT to ASS keeps the title in its own top-left style.
+    assert "Dialogue: 1,0:00:00.00,0:00:03.00,Title," in to_ass(back)
+
+
+def test_srt_an7_tag_edge_cases() -> None:
+    # Only a leading {\an7} marks a title; other tags and later positions stay as text.
+    parsed = parse_srt(
+        "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}top centre\n\n"
+        "2\n00:00:03,000 --> 00:00:04,000\nsay {\\an7} here\n\n"
+        "3\n00:00:05,000 --> 00:00:06,000\n{\\an7} Busan\n"
+    )
+    assert [(c.text, c.style) for c in parsed] == [
+        ("{\\an8}top centre", "Default"),
+        ("say {\\an7} here", "Default"),
+        ("Busan", "Title"),
+    ]
+    with pytest.raises(SubtitleError, match="Line 1"):
+        parse_srt("1\n00:00:01,000 --> 00:00:02,000\n{\\an7}\n")
