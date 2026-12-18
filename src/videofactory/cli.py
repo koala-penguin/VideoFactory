@@ -324,9 +324,12 @@ def mcp(ctx: click.Context) -> None:
 
 
 
-@main.command("plugins")
-def plugins_cmd() -> None:
+@main.group("plugins", invoke_without_command=True)
+@click.pass_context
+def plugins_cmd(ctx: click.Context) -> None:
     """List third-party provider plugins (entry-point group `videofactory.providers`)."""
+    if ctx.invoked_subcommand is not None:
+        return
     from rich.markup import escape
 
     from .models import ModelRegistry
@@ -408,5 +411,23 @@ def demo(ctx: click.Context, plan_only: bool, save_manifest: Path | None) -> Non
     final = outputs["final_cut"][0]
     out.print(f"[green]Rendered the offline demo:[/green] {final}")
 
+
+
+@plugins_cmd.command("new")
+@click.argument("name")
+@click.option(
+    "--dir", "parent", type=click.Path(file_okay=False, path_type=Path), default=Path("."), show_default=True,
+    help="Folder to create the plugin package in.",
+)
+def plugins_new(name: str, parent: Path) -> None:
+    """Create a starter plugin package for backend NAME (e.g. `my_api`), with offline tests."""
+    from .plugin_scaffold import ScaffoldError, scaffold_plugin
+
+    try:
+        root = scaffold_plugin(name, parent)
+    except ScaffoldError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Created {root}")
+    click.echo(f'Next: fill in src/vf_{name}_plugin/__init__.py, then pip install -e "{root}[dev]" and vf plugins')
 
 main.add_command(subtitle)
