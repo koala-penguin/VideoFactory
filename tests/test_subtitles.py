@@ -1,0 +1,260 @@
+"""Offline tests for the multi-language subtitle engine (videofactory.subtitles)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from videofactory.subtitles import (
+    TITLE_STYLE,
+    Cue,
+    SubtitleError,
+    auto_time,
+    format_ass_time,
+    format_srt_time,
+    location_title,
+    parse_ass,
+    parse_srt,
+    parse_srt_time,
+    read_subtitles,
+    shift_cues,
+    text_width,
+    to_ass,
+    to_srt,
+    validate_cues,
+    wrap_text,
+    write_subtitles,
+)
+
+
+# --- Cue model -------------------------------------------------------------------------------
+
+
+def test_cue_rejects_bad_timing_and_empty_text() -> None:
+    with pytest.raises(SubtitleError):
+        Cue(start=-0.1, end=1.0, text="x")
+    with pytest.raises(SubtitleError):
+        Cue(start=2.0, end=2.0, text="x")
+    with pytest.raises(SubtitleError):
+        Cue(start=0.0, end=1.0, text="   ")
+    with pytest.raises(SubtitleError):
+        Cue(start=0.0, end=1.0, text="x", style="Bad,Style")
+
+
+def test_location_title_uses_title_style() -> None:
+    cue = location_title("Seoul, 2049", 1.5, duration=2.0)
+    assert cue.style == TITLE_STYLE
+    assert (cue.start, cue.end) == (1.5, 3.5)
+
+
+# --- Width & wrapping ------------------------------------------------------------------------
+
+
+def test_text_width_counts_wide_characters_as_two_columns() -> None:
+    assert text_width("hello") == 5
+    assert text_width("안녕하세요") == 10
+    assert text_width("東京") == 4
+    assert text_width("e\u0301") == 1  # combining accent adds no width
+
+
+def test_wrap_text_keeps_short_lines_and_balances_two_lines() -> None:
+    assert wrap_text("Short line.") == ["Short line."]
+    lines = wrap_text("The quick brown fox jumps over the lazy dog near the river bank", max_width=42)
+    assert len(lines) == 2
+    assert all(text_width(line) <= 42 for line in lines)
+    # Balanced, and the bottom line is never shorter than the top on a tie.
+    assert abs(text_width(lines[0]) - text_width(lines[1])) <= 8
+    assert " ".join(lines) == "The quick brown fox jumps over the lazy dog near the river bank"
+
+
+def test_wrap_text_keeps_hangul_words_intact() -> None:
+    text = "오늘 밤 서울의 하늘은 유난히 맑고 별빛이 가득했다 우리는 옥상에서 오래 이야기를 나눴다"
+    lines = wrap_text(text, max_width=30)
+    assert all(text_width(line) <= 30 for line in lines)
+    original_words = text.split()
+    assert [w for line in lines for w in line.split()] == original_words
+
+
+def test_wrap_text_breaks_chinese_japanese_between_characters_without_leading_punctuation() -> None:
+    text = "東京の夜はとても静かで、私たちは長い間ずっと話し続けていた。"
+    lines = wrap_text(text, max_width=24)
+    assert len(lines) >= 2
+    assert all(text_width(line) <= 24 for line in lines)
+    assert "".join(lines) == text
+    assert not any(line[0] in "、。" for line in lines)
+
+
+def test_wrap_text_respects_explicit_newlines_and_greedy_overflow() -> None:
+    assert wrap_text("one\ntwo") == ["one", "two"]
+    long = " ".join(["word"] * 40)
+    lines = wrap_text(long, max_width=20, max_lines=2)
+    assert len(lines) > 2
+    assert all(text_width(line) <= 20 for line in lines)
+    with pytest.raises(SubtitleError):
+        wrap_text("x", max_width=1)
+
+
+# --- Auto timing -----------------------------------------------------------------------------
+
+
+def test_auto_time_is_sequential_and_clamped() -> None:
+    cues = auto_time(["Hi.", "", "A much longer line that takes a little more time to read aloud."], start=1.0)
+    assert len(cues) == 2
+    assert cues[0].start == 1.0
+    assert cues[0].duration == pytest.approx(1.0)  # clamped to min_duration
+    assert cues[1].start == pytest.approx(cues[0].end + 0.12)
+    assert 1.0 < cues[1].duration <= 7.0
+    assert validate_cues(cues) == []
+
+
+def test_auto_time_splits_long_lines_into_several_cues() -> None:
+    paragraph = " ".join(["subtitle"] * 30)
+    cues = auto_time([paragraph], max_width=30, max_lines=2, max_duration=5.0)
+    assert len(cues) >= 3
+    for cue in cues:
+        assert len(cue.text.split("\n")) <= 2
+        assert cue.duration <= 5.0
+    assert all(b.start > a.end for a, b in zip(cues, cues[1:]))
+
+
+def test_auto_time_gives_wide_text_more_time_than_same_length_latin() -> None:
+    latin = auto_time(["abcdefghijklmnopqrst"], cps=10)[0]
+    korean = auto_time(["가나다라마바사아자차카타파하가나다라마바"], cps=10)[0]
+    assert korean.duration > latin.duration
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"cps": 0}, {"min_duration": 0}, {"min_duration": 3, "max_duration": 2}, {"gap": -1}, {"max_lines": 0}],
+)
+def test_auto_time_rejects_invalid_settings(kwargs: dict) -> None:
+    with pytest.raises(SubtitleError):
+        auto_time(["x"], **kwargs)
+
+
+def test_shift_cues_clips_and_drops() -> None:
+    cues = [Cue(0.5, 1.0, "gone"), Cue(1.0, 3.0, "clipped"), Cue(4.0, 5.0, "moved")]
+    shifted = shift_cues(cues, -1.5)
+    assert [c.text for c in shifted] == ["clipped", "moved"]
+    assert (shifted[0].start, shifted[0].end) == (0.0, 1.5)
+    assert (shifted[1].start, shifted[1].end) == (2.5, 3.5)
+
+
+def test_validate_cues_reports_overlap_and_fast_reading() -> None:
+    cues = [Cue(0.0, 2.0, "first"), Cue(1.5, 3.0, "second"), location_title("Busan", 0.5)]
+    warnings = validate_cues(cues)
+    assert len(warnings) == 1 and "Cue 2" in warnings[0]  # the title may overlap dialogue
+    fast = validate_cues([Cue(0.0, 0.5, "This is far too much text to read")], max_cps=17)
+    assert fast and "columns/s" in fast[0]
+
+
+# --- SRT -------------------------------------------------------------------------------------
+
+
+def test_srt_time_round_trip() -> None:
+    assert format_srt_time(3723.456) == "01:02:03,456"
+    assert format_srt_time(1.2344) == "00:00:01,234"
+    assert parse_srt_time("01:02:03,456") == pytest.approx(3723.456)
+    assert parse_srt_time("00:00:01.5") == pytest.approx(1.5)
+    for bad in ("1:2", "00:61:00,000", "aa:bb:cc,ddd"):
+        with pytest.raises(SubtitleError):
+            parse_srt_time(bad)
+
+
+def test_srt_round_trip_multilanguage() -> None:
+    cues = [
+        Cue(1.0, 2.5, "Hello,\nworld"),
+        Cue(3.0, 4.25, "안녕하세요"),
+        Cue(5.0, 6.0, "こんにちは、世界"),
+    ]
+    srt = to_srt(cues)
+    assert srt.startswith("1\n00:00:01,000 --> 00:00:02,500\nHello,\nworld\n")
+    assert parse_srt(srt) == cues
+
+
+def test_parse_srt_tolerates_bom_crlf_missing_index_and_positions() -> None:
+    data = "\ufeff1\r\n00:00:01,000 --> 00:00:02,000 X1:10 X2:20\r\nFirst\r\n\r\n00:00:03.000 --> 00:00:04.000\r\nSecond\r\n"
+    cues = parse_srt(data)
+    assert [(c.start, c.end, c.text) for c in cues] == [(1.0, 2.0, "First"), (3.0, 4.0, "Second")]
+
+
+def test_parse_srt_reports_line_numbers() -> None:
+    with pytest.raises(SubtitleError, match="Line 1"):
+        parse_srt("1\nnot a timing line\ntext\n")
+    with pytest.raises(SubtitleError, match="Line 1"):
+        parse_srt("00:00:05,000 --> 00:00:04,000\nbackwards\n")
+
+
+# --- ASS -------------------------------------------------------------------------------------
+
+
+def test_ass_time_format() -> None:
+    assert format_ass_time(3723.456) == "1:02:03.46"
+    assert format_ass_time(0) == "0:00:00.00"
+
+
+def test_to_ass_has_scaled_styles_and_title_layer() -> None:
+    cues = [Cue(0.0, 2.0, "Line one\nLine two"), location_title("Seoul, 2049", 0.0)]
+    ass = to_ass(cues, width=1280, height=720)
+    assert "PlayResX: 1280" in ass and "PlayResY: 720" in ass
+    assert "Style: Default,Arial,36," in ass  # 5% of 720
+    assert "Style: Title,Arial,29," in ass  # 4% of 720, top-left alignment 7
+    assert ",7,51,51,32,1" in ass
+    assert "Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,Line one\\NLine two" in ass
+    assert "Dialogue: 1,0:00:00.00,0:00:03.00,Title,,0,0,0,,Seoul, 2049" in ass
+
+
+def test_to_ass_escapes_override_braces_and_backslashes() -> None:
+    ass = to_ass([Cue(0.0, 1.0, r"{\an8}hack \N not a break")])
+    event = [line for line in ass.splitlines() if line.startswith("Dialogue:")][0]
+    assert "{\\an8}" not in event
+    assert "\\{" in event and "\\}" in event
+    assert parse_ass(ass)[0].text == r"{\an8}hack \N not a break"
+
+
+def test_to_ass_declares_extra_styles_and_rejects_bad_font() -> None:
+    ass = to_ass([Cue(0.0, 1.0, "x", style="Narrator")])
+    assert "Style: Narrator," in ass
+    with pytest.raises(SubtitleError):
+        to_ass([Cue(0.0, 1.0, "x")], font="Bad,Font")
+
+
+def test_ass_round_trip_keeps_styles_and_text() -> None:
+    cues = [Cue(0.5, 2.0, "첫 줄\n둘째 줄"), location_title("부산, 1999", 0.0, 2.5)]
+    parsed = parse_ass(to_ass(cues))
+    assert sorted(parsed, key=lambda c: c.style) == sorted(cues, key=lambda c: c.style)
+
+
+def test_parse_ass_strips_override_tags_and_honours_format_order() -> None:
+    data = (
+        "[Script Info]\nScriptType: v4.00+\n\n[Events]\n"
+        "Format: Layer, Style, Start, End, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Comment: 0,Default,0:00:00.00,0:00:01.00,,0,0,0,,ignored\n"
+        "Dialogue: 0,Default,0:00:01.00,0:00:02.50,,0,0,0,,{\\i1}Hi{\\i0}, there\\Nfriend\n"
+    )
+    cues = parse_ass(data)
+    assert cues == [Cue(1.0, 2.5, "Hi, there\nfriend")]
+    with pytest.raises(SubtitleError):
+        parse_ass("[Events]\nDialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,x\n")
+
+
+# --- Files -----------------------------------------------------------------------------------
+
+
+def test_write_and_read_files_by_suffix(tmp_path: Path) -> None:
+    cues = auto_time(["First subtitle line.", "두 번째 자막입니다."], start=0.5)
+    srt_path = write_subtitles(cues, tmp_path / "out" / "demo.ko.srt")
+    ass_path = write_subtitles(cues, tmp_path / "demo.ass", width=1280, height=720)
+    assert b"\r\n" not in srt_path.read_bytes()
+    assert read_subtitles(srt_path) == cues
+    assert [(round(c.start, 2), round(c.end, 2), c.text) for c in read_subtitles(ass_path)] == [
+        (round(c.start, 2), round(c.end, 2), c.text) for c in cues
+    ]
+    with pytest.raises(SubtitleError):
+        write_subtitles(cues, tmp_path / "demo.vtt")
+    with pytest.raises(SubtitleError):
+        write_subtitles(cues, tmp_path / "demo.srt", width=1280)
+    (tmp_path / "bad.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(SubtitleError):
+        read_subtitles(tmp_path / "bad.txt")

@@ -1,0 +1,538 @@
+"""Multi-language subtitle engine: cue model, SRT/ASS read & write, wrapping and auto-timing.
+
+Pure Python and offline. Width-aware wrapping counts East Asian wide/fullwidth characters as two
+columns so Korean, Japanese and Chinese lines wrap at the same visual width as Latin text. Chinese
+and Japanese (no word spaces) may break between any two characters; Hangul words stay intact and
+break at spaces, like Latin words.
+
+Location titles are cues with ``style="Title"``: ASS renders them top-left in their own style, and
+SRT (which has no styling) writes them as plain cues.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+DEFAULT_STYLE = "Default"
+TITLE_STYLE = "Title"
+
+# Reading-speed default, in half-width columns per second (a wide CJK character counts as two).
+DEFAULT_CPS = 17.0
+DEFAULT_MAX_WIDTH = 42
+DEFAULT_MAX_LINES = 2
+
+
+class SubtitleError(ValueError):
+    """Raised for malformed subtitle input or invalid cue timing."""
+
+
+@dataclass(frozen=True)
+class Cue:
+    """One subtitle event. Times are seconds from the start of the video."""
+
+    start: float
+    end: float
+    text: str
+    style: str = DEFAULT_STYLE
+
+    def __post_init__(self) -> None:
+        if self.start < 0:
+            raise SubtitleError(f"Cue start must be >= 0 (got {self.start})")
+        if self.end <= self.start:
+            raise SubtitleError(f"Cue end ({self.end}) must be after start ({self.start})")
+        if not self.text.strip():
+            raise SubtitleError("Cue text must not be empty")
+        if not re.fullmatch(r"[A-Za-z0-9_\- ]+", self.style):
+            raise SubtitleError(f"Invalid cue style name: {self.style!r}")
+
+    @property
+    def duration(self) -> float:
+        return self.end - self.start
+
+
+def location_title(text: str, start: float, duration: float = 3.0) -> Cue:
+    """Build a location/caption title cue (rendered top-left in ASS)."""
+    return Cue(start=start, end=start + duration, text=text, style=TITLE_STYLE)
+
+
+# --------------------------------------------------------------------------------------------
+# Width-aware wrapping
+# --------------------------------------------------------------------------------------------
+
+
+def _is_wide(ch: str) -> bool:
+    return unicodedata.east_asian_width(ch) in ("W", "F")
+
+
+def _is_hangul(ch: str) -> bool:
+    cp = ord(ch)
+    return (
+        0xAC00 <= cp <= 0xD7A3  # syllables
+        or 0x1100 <= cp <= 0x11FF  # jamo
+        or 0x3130 <= cp <= 0x318F  # compatibility jamo
+        or 0xA960 <= cp <= 0xA97F
+        or 0xD7B0 <= cp <= 0xD7FF
+    )
+
+
+def text_width(text: str) -> int:
+    """Display width in half-width columns (wide/fullwidth characters count as 2)."""
+    width = 0
+    for ch in text:
+        if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+            continue
+        width += 2 if _is_wide(ch) else 1
+    return width
+
+
+_NO_LINE_START = set("、。，．！？：；）」』】〉》ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ,.!?:;)]}…")
+
+
+def _tokenize(text: str) -> list[tuple[str, bool]]:
+    """Split into (token, space_before) pieces; CJK ideographs/kana become one token each."""
+    tokens: list[tuple[str, bool]] = []
+    for word_index, word in enumerate(text.split()):
+        space_before = word_index > 0
+        buf = ""
+        for ch in word:
+            if _is_wide(ch) and not _is_hangul(ch):
+                if buf:
+                    tokens.append((buf, space_before))
+                    space_before = False
+                    buf = ""
+                tokens.append((ch, space_before))
+                space_before = False
+            else:
+                buf += ch
+        if buf:
+            tokens.append((buf, space_before))
+    # Keep closing punctuation attached to the token before it (no line may start with it).
+    merged: list[tuple[str, bool]] = []
+    for tok, sp in tokens:
+        if merged and not sp and all(ch in _NO_LINE_START for ch in tok):
+            prev, prev_sp = merged[-1]
+            merged[-1] = (prev + tok, prev_sp)
+        else:
+            merged.append((tok, sp))
+    return merged
+
+
+def _join(tokens: Sequence[tuple[str, bool]]) -> str:
+    out = ""
+    for i, (tok, sp) in enumerate(tokens):
+        out += (" " if sp and i > 0 else "") + tok
+    return out
+
+
+def wrap_text(
+    text: str,
+    max_width: int = DEFAULT_MAX_WIDTH,
+    max_lines: int = DEFAULT_MAX_LINES,
+) -> list[str]:
+    """Wrap one subtitle into lines no wider than ``max_width`` columns.
+
+    Explicit newlines are kept. Text that fits on two lines is split at the most balanced point
+    (bottom line at least as long as the top on ties); longer text is wrapped greedily and may
+    return more than ``max_lines`` lines, which ``auto_time`` then spreads over several cues.
+    """
+    if max_width < 2:
+        raise SubtitleError("max_width must be >= 2")
+    lines: list[str] = []
+    for para in text.splitlines() or [text]:
+        para = " ".join(para.split())
+        if not para:
+            continue
+        if text_width(para) <= max_width:
+            lines.append(para)
+            continue
+        tokens = _tokenize(para)
+        best: tuple[int, int, int] | None = None  # (max_width, -bottom_width, split_index)
+        if max_lines >= 2:
+            for k in range(1, len(tokens)):
+                top_w = text_width(_join(tokens[:k]))
+                bot_w = text_width(_join(tokens[k:]))
+                key = (max(top_w, bot_w), -bot_w, k)
+                if best is None or key < best:
+                    best = key
+        if best is not None and best[0] <= max_width:
+            k = best[2]
+            lines.extend([_join(tokens[:k]), _join(tokens[k:])])
+            continue
+        # Greedy fallback for text longer than two lines.
+        current: list[tuple[str, bool]] = []
+        for tok in tokens:
+            candidate = current + [tok]
+            if current and text_width(_join(candidate)) > max_width:
+                lines.append(_join(current))
+                current = [(tok[0], False)]
+            else:
+                current = candidate
+        if current:
+            lines.append(_join(current))
+    return lines
+
+
+# --------------------------------------------------------------------------------------------
+# Auto-timing
+# --------------------------------------------------------------------------------------------
+
+
+def _reading_units(text: str) -> int:
+    return text_width(re.sub(r"\s+", "", text))
+
+
+def auto_time(
+    lines: Iterable[str],
+    *,
+    start: float = 0.0,
+    cps: float = DEFAULT_CPS,
+    min_duration: float = 1.0,
+    max_duration: float = 7.0,
+    gap: float = 0.12,
+    max_width: int = DEFAULT_MAX_WIDTH,
+    max_lines: int = DEFAULT_MAX_LINES,
+) -> list[Cue]:
+    """Time script lines back to back from ``start`` by reading speed.
+
+    Each non-blank line becomes one or more cues: it is wrapped to ``max_width`` and split into
+    chunks of at most ``max_lines`` lines, and each chunk is shown for its reading time
+    (``columns / cps``) clamped to ``[min_duration, max_duration]``, with ``gap`` seconds between.
+    """
+    if cps <= 0:
+        raise SubtitleError("cps must be > 0")
+    if min_duration <= 0 or max_duration < min_duration:
+        raise SubtitleError("Need 0 < min_duration <= max_duration")
+    if gap < 0 or start < 0:
+        raise SubtitleError("start and gap must be >= 0")
+    if max_lines < 1:
+        raise SubtitleError("max_lines must be >= 1")
+
+    cues: list[Cue] = []
+    t = float(start)
+    for raw in lines:
+        if not raw.strip():
+            continue
+        wrapped = wrap_text(raw, max_width=max_width, max_lines=max_lines)
+        for i in range(0, len(wrapped), max_lines):
+            chunk = "\n".join(wrapped[i : i + max_lines])
+            duration = min(max_duration, max(min_duration, _reading_units(chunk) / cps))
+            end = round(t + duration, 3)
+            cues.append(Cue(start=round(t, 3), end=end, text=chunk))
+            t = end + gap
+    return cues
+
+
+def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:
+    """Shift all cues by ``offset`` seconds, clipping at 0 and dropping cues that end before 0."""
+    shifted: list[Cue] = []
+    for cue in cues:
+        end = cue.end + offset
+        if end <= 0:
+            continue
+        shifted.append(replace(cue, start=max(0.0, round(cue.start + offset, 3)), end=round(end, 3)))
+    return shifted
+
+
+def validate_cues(cues: Sequence[Cue], *, max_cps: float | None = None) -> list[str]:
+    """Return human-readable warnings: overlapping cues of the same style, or reading too fast."""
+    warnings: list[str] = []
+    ordered = sorted(enumerate(cues, start=1), key=lambda item: (item[1].start, item[0]))
+    last_by_style: dict[str, tuple[int, Cue]] = {}
+    for index, cue in ordered:
+        prev = last_by_style.get(cue.style)
+        if prev is not None and cue.start < prev[1].end:
+            warnings.append(
+                f"Cue {index} starts at {cue.start:.3f}s before cue {prev[0]} ends at {prev[1].end:.3f}s"
+            )
+        if prev is None or cue.end > prev[1].end:
+            last_by_style[cue.style] = (index, cue)
+        if max_cps is not None:
+            speed = _reading_units(cue.text) / cue.duration
+            if speed > max_cps:
+                warnings.append(f"Cue {index} reads at {speed:.1f} columns/s (limit {max_cps:g})")
+    return warnings
+
+
+# --------------------------------------------------------------------------------------------
+# SRT
+# --------------------------------------------------------------------------------------------
+
+_SRT_TIME = re.compile(r"^\s*(\d{1,3}):(\d{1,2}):(\d{1,2})(?:[,.](\d{1,3}))?\s*$")
+_SRT_ARROW = re.compile(r"^\s*(\S+)\s*-->\s*(\S+)")
+
+
+def format_srt_time(seconds: float) -> str:
+    total_ms = int(round(max(0.0, seconds) * 1000))
+    h, rem = divmod(total_ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, ms = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def parse_srt_time(value: str) -> float:
+    match = _SRT_TIME.match(value)
+    if not match:
+        raise SubtitleError(f"Invalid SRT timestamp: {value!r}")
+    h, m, s, frac = match.groups()
+    if int(m) > 59 or int(s) > 59:
+        raise SubtitleError(f"Invalid SRT timestamp: {value!r}")
+    ms = int((frac or "0").ljust(3, "0"))
+    return round(int(h) * 3600 + int(m) * 60 + int(s) + ms / 1000, 3)
+
+
+def to_srt(cues: Iterable[Cue]) -> str:
+    """Serialize cues as SubRip, ordered by start time and numbered from 1."""
+    blocks = []
+    ordered = sorted(cues, key=lambda c: (c.start, c.end))
+    for number, cue in enumerate(ordered, start=1):
+        text = "\n".join(line for line in cue.text.splitlines() if line.strip())
+        blocks.append(f"{number}\n{format_srt_time(cue.start)} --> {format_srt_time(cue.end)}\n{text}\n")
+    return "\n".join(blocks)
+
+
+def parse_srt(text: str) -> list[Cue]:
+    """Parse SubRip text (tolerates a BOM, CRLF, missing indexes and '.' millisecond separators)."""
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    cues: list[Cue] = []
+    lines = text.split("\n")
+    i = 0
+    while i < len(lines):
+        if not lines[i].strip():
+            i += 1
+            continue
+        block_line = i + 1
+        if lines[i].strip().isdigit() and i + 1 < len(lines) and "-->" in lines[i + 1]:
+            i += 1
+        arrow = _SRT_ARROW.match(lines[i])
+        if not arrow:
+            raise SubtitleError(f"Line {block_line}: expected 'start --> end' timing line")
+        start = parse_srt_time(arrow.group(1))
+        end = parse_srt_time(arrow.group(2))
+        i += 1
+        body: list[str] = []
+        while i < len(lines) and lines[i].strip():
+            body.append(lines[i].rstrip())
+            i += 1
+        if not body:
+            continue
+        try:
+            cues.append(Cue(start=start, end=end, text="\n".join(body)))
+        except SubtitleError as exc:
+            raise SubtitleError(f"Line {block_line}: {exc}") from exc
+    return cues
+
+
+# --------------------------------------------------------------------------------------------
+# ASS (Advanced SubStation Alpha) — what FFmpeg/libass burns in
+# --------------------------------------------------------------------------------------------
+
+_ASS_STYLE_FORMAT = (
+    "Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+    "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
+    "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
+)
+_ASS_EVENT_FIELDS = ["Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text"]
+
+
+def format_ass_time(seconds: float) -> str:
+    total_cs = int(round(max(0.0, seconds) * 100))
+    h, rem = divmod(total_cs, 360_000)
+    m, rem = divmod(rem, 6000)
+    s, cs = divmod(rem, 100)
+    return f"{h:d}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def parse_ass_time(value: str) -> float:
+    match = re.fullmatch(r"\s*(\d+):(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\s*", value)
+    if not match:
+        raise SubtitleError(f"Invalid ASS timestamp: {value!r}")
+    h, m, s, frac = match.groups()
+    return round(int(h) * 3600 + int(m) * 60 + int(s) + int((frac or "0").ljust(3, "0")[:3]) / 1000, 3)
+
+
+def _ass_escape(text: str) -> str:
+    lines = [line for line in text.splitlines() if line.strip()]
+    out = []
+    for line in lines:
+        # Neutralize override blocks and \N / \n / \h escapes coming from user text.
+        line = line.replace("\\", "\\\u2060").replace("{", "\\{").replace("}", "\\}")
+        out.append(line)
+    return "\\N".join(out)
+
+
+def _ass_unescape(text: str) -> str:
+    text = re.sub(r"(?<!\\)\{[^}]*\}", "", text)  # drop override tags like {\an8}
+    text = text.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", "\u00a0")
+    return text.replace("\\{", "{").replace("\\}", "}").replace("\\\u2060", "\\")
+
+
+def _ass_style_line(
+    name: str,
+    *,
+    font: str,
+    size: int,
+    alignment: int,
+    margin_l: int,
+    margin_r: int,
+    margin_v: int,
+    outline: float,
+    shadow: float,
+    bold: bool = False,
+) -> str:
+    return (
+        f"Style: {name},{font},{size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
+        f"{-1 if bold else 0},0,0,0,100,100,0,0,1,{outline:g},{shadow:g},{alignment},"
+        f"{margin_l},{margin_r},{margin_v},1"
+    )
+
+
+def to_ass(
+    cues: Iterable[Cue],
+    *,
+    width: int = 1920,
+    height: int = 1080,
+    font: str = "Arial",
+    font_size: int | None = None,
+    title_font_size: int | None = None,
+    title: str = "VideoFactory subtitles",
+) -> str:
+    """Serialize cues as ASS with a bottom-centre ``Default`` style and a top-left ``Title`` style.
+
+    Sizes and margins scale with ``height`` so 720p and 4K renders look the same. Any other style
+    name used by a cue is emitted as a copy of ``Default`` so the file always loads.
+    """
+    if width <= 0 or height <= 0:
+        raise SubtitleError("width and height must be > 0")
+    if any(c in font for c in ",\n\r"):
+        raise SubtitleError("Font name must not contain commas or newlines")
+    cue_list = sorted(cues, key=lambda c: (c.start, c.end))
+    size = font_size or max(12, round(height * 0.05))
+    tsize = title_font_size or max(10, round(height * 0.04))
+    margin_v = max(10, round(height * 0.045))
+    margin_h = max(10, round(width * 0.04))
+    outline = max(1.0, round(height / 360, 1))
+    shadow = max(0.5, round(height / 1080, 1))
+
+    styles = [
+        _ass_style_line(
+            DEFAULT_STYLE, font=font, size=size, alignment=2, margin_l=margin_h, margin_r=margin_h,
+            margin_v=margin_v, outline=outline, shadow=shadow,
+        ),
+        _ass_style_line(
+            TITLE_STYLE, font=font, size=tsize, alignment=7, margin_l=margin_h, margin_r=margin_h,
+            margin_v=margin_v, outline=outline, shadow=shadow, bold=True,
+        ),
+    ]
+    for extra in sorted({c.style for c in cue_list} - {DEFAULT_STYLE, TITLE_STYLE}):
+        styles.append(
+            _ass_style_line(
+                extra, font=font, size=size, alignment=2, margin_l=margin_h, margin_r=margin_h,
+                margin_v=margin_v, outline=outline, shadow=shadow,
+            )
+        )
+
+    safe_title = " ".join(title.split())
+    header = [
+        "[Script Info]",
+        f"Title: {safe_title}",
+        "ScriptType: v4.00+",
+        f"PlayResX: {width}",
+        f"PlayResY: {height}",
+        "WrapStyle: 0",
+        "ScaledBorderAndShadow: yes",
+        "YCbCr Matrix: TV.709",
+        "",
+        "[V4+ Styles]",
+        f"Format: {_ASS_STYLE_FORMAT}",
+        *styles,
+        "",
+        "[Events]",
+        f"Format: {', '.join(_ASS_EVENT_FIELDS)}",
+    ]
+    events = [
+        f"Dialogue: {1 if cue.style == TITLE_STYLE else 0},{format_ass_time(cue.start)},"
+        f"{format_ass_time(cue.end)},{cue.style},,0,0,0,,{_ass_escape(cue.text)}"
+        for cue in cue_list
+    ]
+    return "\n".join(header + events) + "\n"
+
+
+def parse_ass(text: str) -> list[Cue]:
+    """Parse the ``Dialogue`` events of an ASS/SSA file (override tags are stripped)."""
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    fields: list[str] | None = None
+    in_events = False
+    cues: list[Cue] = []
+    for line_no, line in enumerate(text.split("\n"), start=1):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_events = stripped.lower() == "[events]"
+            continue
+        if not in_events:
+            continue
+        if stripped.lower().startswith("format:"):
+            fields = [f.strip().lower() for f in stripped.split(":", 1)[1].split(",")]
+            continue
+        if not stripped.lower().startswith("dialogue:"):
+            continue
+        if fields is None:
+            raise SubtitleError(f"Line {line_no}: Dialogue before Format line in [Events]")
+        values = stripped.split(":", 1)[1].lstrip().split(",", len(fields) - 1)
+        if len(values) != len(fields) or "text" not in fields:
+            raise SubtitleError(f"Line {line_no}: Dialogue has {len(values)} fields, expected {len(fields)}")
+        row = dict(zip(fields, values, strict=True))
+        body = _ass_unescape(row["text"]).strip()
+        if not body:
+            continue
+        style = (row.get("style") or DEFAULT_STYLE).strip() or DEFAULT_STYLE
+        try:
+            cues.append(
+                Cue(
+                    start=parse_ass_time(row.get("start", "")),
+                    end=parse_ass_time(row.get("end", "")),
+                    text=body,
+                    style=style.lstrip("*"),
+                )
+            )
+        except SubtitleError as exc:
+            raise SubtitleError(f"Line {line_no}: {exc}") from exc
+    return cues
+
+
+# --------------------------------------------------------------------------------------------
+# Files
+# --------------------------------------------------------------------------------------------
+
+
+def read_subtitles(path: Path) -> list[Cue]:
+    """Read a ``.srt`` or ``.ass``/``.ssa`` file (UTF-8, BOM allowed)."""
+    p = Path(path)
+    data = p.read_text(encoding="utf-8-sig")
+    ext = p.suffix.lower()
+    if ext == ".srt":
+        return parse_srt(data)
+    if ext in (".ass", ".ssa"):
+        return parse_ass(data)
+    raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt or .ass)")
+
+
+def write_subtitles(cues: Iterable[Cue], path: Path, **ass_options: object) -> Path:
+    """Write cues as ``.srt`` or ``.ass`` (chosen by suffix), UTF-8 with LF line endings."""
+    p = Path(path)
+    ext = p.suffix.lower()
+    if ext == ".srt":
+        if ass_options:
+            raise SubtitleError("ASS options are not valid for .srt output")
+        content = to_srt(cues)
+    elif ext == ".ass":
+        content = to_ass(cues, **ass_options)  # type: ignore[arg-type]
+    else:
+        raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt or .ass)")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(content)
+    return p

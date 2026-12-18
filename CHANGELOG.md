@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Multi-Agent Support & Documentation**:
   - Added `CLAUDE.md` (`@AGENTS.md` bridge) for Claude Code workspace rule inheritance.
   - Added portable open-source setup guide [docs/MULTI_AGENT_AND_COMFYUI.md](docs/MULTI_AGENT_AND_COMFYUI.md) covering Antigravity, Claude Code, OpenAI Codex, all 10 MCP tools, and ComfyUI custom node + workflow installation.
+- **Multi-Language Subtitle Engine, core library (`src/videofactory/subtitles.py`)** *(roadmap: `vf subtitle`, part 1)*:
+  - `Cue` model with validated timing, SRT and ASS read/write (`parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`/`write_subtitles` by file suffix), tolerant of BOMs, CRLF, missing SRT indexes and `.` millisecond separators.
+  - Width-aware wrapping that counts wide CJK characters as two columns, balances two-line subtitles, keeps Hangul words whole, breaks Chinese/Japanese between characters and never starts a line with closing punctuation.
+  - `auto_time()` reading-speed timing (columns per second, min/max duration, gaps) that splits long lines into several cues, plus `shift_cues()` and `validate_cues()` (overlaps, reading speed).
+  - Location titles (`location_title()`) render top-left in their own ASS `Title` style; ASS sizes and margins scale with the video height, and user text cannot inject ASS override tags.
+  - 28 offline tests in `tests/test_subtitles.py`.
 
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.
