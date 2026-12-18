@@ -931,6 +931,13 @@ class Orchestrator:
             raise _bad(f"bad subtitles: {exc}") from exc
         if not cues:
             raise _bad("no subtitle lines")
+        font_size = p.get("font_size")
+        crf = p.get("crf", 18)
+        for key, val in (("font_size", font_size), ("crf", crf)):
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
+                raise _bad(f"params.{key} must be a whole number")
+        if font_size is not None and font_size <= 0:
+            raise _bad("params.font_size must be positive")
 
         stem = f"{step.step_id}_{step.name}"
         srt = out_dir / f"{stem}.srt"
@@ -939,14 +946,13 @@ class Orchestrator:
         write_subtitles(cues, ass)
         out = out_dir / f"{stem}.mp4"
         try:
-            font_size = p.get("font_size")
             burn_subtitles(
                 Path(video),
                 ass,
                 out,
                 font=str(p.get("font", "Arial")),
-                font_size=int(font_size) if font_size is not None else None,
-                crf=int(p.get("crf", 18)),
+                font_size=font_size,
+                crf=crf,
                 preset=str(p.get("preset", "medium")),
             )
         except BurnError as exc:

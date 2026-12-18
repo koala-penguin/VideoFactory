@@ -95,9 +95,11 @@ def build_provider_factory(root: Path, state: StateStore, plugins: PluginDiscove
 
 
 def build_orchestrator(root: Path, state: StateStore) -> Orchestrator:
-    factory = build_provider_factory(root, state)
     registry = ModelRegistry()
     plugins = register_plugin_models(registry, discover_provider_plugins())
+    # One discovery for everything: plugins dropped above (e.g. clashing models) can't be built
+    # later for another account either.
+    factory = build_provider_factory(root, state, plugins)
     providers = {
         name: factory(name, "default")
         for name in ("comfyui", "flow", "chatgpt_web", "gemini_web", "notebooklm")

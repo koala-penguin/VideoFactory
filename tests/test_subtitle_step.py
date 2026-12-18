@@ -59,6 +59,10 @@ def test_example_manifest_plans_offline(tmp_path: Path) -> None:
         ({"video": "v.mp4"}, {"script": "# only a comment\n"}, "no subtitle lines"),
         ({"video": "v.mp4"}, {"script": "@at nonsense\nhi"}, "bad subtitles"),
         ({"video": "v.mp4"}, {"script": "hi", "cps": 0}, "bad subtitles"),
+        ({"video": "v.mp4"}, {"script": "hi", "font_size": "big"}, "font_size must be a whole number"),
+        ({"video": "v.mp4"}, {"script": "hi", "font_size": 0}, "font_size must be positive"),
+        ({"video": "v.mp4"}, {"script": "hi", "crf": 18.5}, "crf must be a whole number"),
+        ({"video": "v.mp4"}, {"script": "hi", "crf": True}, "crf must be a whole number"),
     ],
 )
 def test_bad_subtitle_steps_fail_before_ffmpeg(tmp_path: Path, inputs: dict, params: dict, reason: str) -> None:
@@ -69,7 +73,7 @@ def test_bad_subtitle_steps_fail_before_ffmpeg(tmp_path: Path, inputs: dict, par
     with pytest.raises(ProviderError, match=reason) as info:
         Orchestrator._run_subtitle_step(step, tmp_path)
     assert info.value.error_class == ErrorClass.PRE_SUBMIT and info.value.charged == "no"
-    assert not list(tmp_path.glob("*.mp4"))
+    assert not list(tmp_path.glob("*.mp4")) and not list(tmp_path.glob("*.ass"))
 
 
 @needs_burn
