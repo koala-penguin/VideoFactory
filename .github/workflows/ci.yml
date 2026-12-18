@@ -45,3 +45,20 @@ jobs:
           FASTMCP_TELEMETRY_MODE: "off"
           FASTMCP_CHECK_FOR_UPDATES: "off"
         run: pytest -v
+
+      - name: Wheel smoke test (offline demo from a clean venv)
+        if: runner.os == 'Linux'
+        env:
+          GFLOW_CLI_TELEMETRY: "0"
+          GFLOW_CLI_UPDATE_CHECK: "0"
+          DO_NOT_TRACK: "1"
+          FASTMCP_TELEMETRY_MODE: "off"
+          FASTMCP_CHECK_FOR_UPDATES: "off"
+        run: |
+          pip wheel --no-deps -w "$RUNNER_TEMP/dist" .
+          python -m venv "$RUNNER_TEMP/wheel-venv"
+          "$RUNNER_TEMP/wheel-venv/bin/pip" install "$RUNNER_TEMP"/dist/videofactory-*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/wheel-venv/bin/vf" --version
+          "$RUNNER_TEMP/wheel-venv/bin/vf" plugins
+          "$RUNNER_TEMP/wheel-venv/bin/vf" --workspace "$RUNNER_TEMP/vf-demo" demo

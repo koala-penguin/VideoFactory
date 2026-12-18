@@ -68,6 +68,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   locally with Pillow). 3 tests in `tests/test_example_plugin.py` load it from its own
   `pyproject.toml` entry point and run it end to end through the orchestrator, offline.
 
+- **`vf demo` and packaging checks** *(prepares roadmap: PyPI / `pipx install`)*: the offline
+  demo manifest now ships inside the package, so `vf demo` renders the no-login MP4 from any
+  install without a repo checkout (`--plan-only`, `--save-manifest` that never overwrites, a clear
+  message when FFmpeg is missing). New `tests/test_packaging.py` (7 tests) checks every data file
+  under `src/videofactory` is declared as package data and the packaged manifest matches
+  `examples/hello_offline.yaml`; CI now builds the wheel, installs it into a clean venv and runs
+  `vf demo` there (Linux).
+
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.
 - **Gemini Web Provider Resilience**: Improved `src/videofactory/providers/gemini_web.py` with same-session `"try again"` recovery and media capture hardening, plus expanded unit test coverage in `tests/test_gemini_web.py`.

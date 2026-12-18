@@ -37,7 +37,7 @@ vf = "videofactory.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-videofactory = ["config/*.yaml", "workflows/*.json"]
+videofactory = ["config/*.yaml", "workflows/*.json", "examples/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

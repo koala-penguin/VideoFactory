@@ -171,6 +171,8 @@ vf --workspace ./local/hello plan examples/hello_offline.yaml
 vf --workspace ./local/hello run examples/hello_offline.yaml   # ~5s; re-runs are instant cache hits
 ```
 
+Installed from a wheel (no repo checkout), `vf --workspace ./local/hello demo` renders the same MP4, and `vf demo --save-manifest hello.yaml` gives you the manifest to edit.
+
 It exercises the planner, the SQLite ledger, the SHA-256 asset cache and FFmpeg assembly, and never opens a browser, calls a cloud provider or needs a GPU. The built-in `image.synthetic` (`local:pillow-synth`) and `video.synthetic` (`local:ffmpeg-synth`) steps also make handy placeholders while you block out a real project.
 
 ### Add Subtitles in Any Language (Offline)
