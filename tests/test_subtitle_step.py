@@ -1,0 +1,127 @@
+"""The `video.subtitle` manifest step burns subtitles through the orchestrator (needs FFmpeg + libass)."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from videofactory.manifest import load_manifest
+from videofactory.models import ModelRegistry
+from videofactory.orchestrator import Orchestrator
+from videofactory.providers.base import ErrorClass, ProviderError, StepSpec
+from videofactory.providers.local_media import verify_media
+from videofactory.state import StateStore
+from videofactory.subtitle_burn import has_libass
+from videofactory.subtitles import read_subtitles
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "hello_subtitles.yaml"
+
+needs_burn = pytest.mark.skipif(
+    not (shutil.which("ffmpeg") and shutil.which("ffprobe") and has_libass()),
+    reason="FFmpeg with libass is not installed",
+)
+
+
+def _no_provider(backend: str, account: str):
+    raise AssertionError(f"video.subtitle must not touch provider {backend}")
+
+
+def _orch(root: Path, db: StateStore) -> Orchestrator:
+    return Orchestrator(workspace_root=root, state_store=db, providers={}, provider_factory=_no_provider)
+
+
+def test_video_subtitle_routes_to_local_in_both_modes() -> None:
+    registry = ModelRegistry()
+    for mode in ("cloud_first", "local_first"):
+        chain = registry.route_chain("video.subtitle", routing_mode=mode)
+        assert [m.id for m in chain] == ["local:ffmpeg-subtitle"]
+
+
+def test_example_manifest_plans_offline(tmp_path: Path) -> None:
+    with StateStore(tmp_path / "state.sqlite") as db:
+        planned = _orch(tmp_path, db).plan(load_manifest(EXAMPLE))
+    assert [(p.name, p.model_id) for p in planned] == [
+        ("clip", "local:ffmpeg-synth"),
+        ("subtitled", "local:ffmpeg-subtitle"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("inputs", "params", "reason"),
+    [
+        ({}, {"script": "hi"}, "inputs.video"),
+        ({"video": "v.mp4"}, {}, "exactly one"),
+        ({"video": "v.mp4", "subtitles": "a.srt"}, {"script": "hi"}, "exactly one"),
+        ({"video": "v.mp4", "subtitles": "a.txt"}, {}, ".srt or .ass"),
+        ({"video": "v.mp4"}, {"script": "# only a comment\n"}, "no subtitle lines"),
+        ({"video": "v.mp4"}, {"script": "@at nonsense\nhi"}, "bad subtitles"),
+        ({"video": "v.mp4"}, {"script": "hi", "cps": 0}, "bad subtitles"),
+    ],
+)
+def test_bad_subtitle_steps_fail_before_ffmpeg(tmp_path: Path, inputs: dict, params: dict, reason: str) -> None:
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs=inputs, params=params,
+    )
+    with pytest.raises(ProviderError, match=reason) as info:
+        Orchestrator._run_subtitle_step(step, tmp_path)
+    assert info.value.error_class == ErrorClass.PRE_SUBMIT and info.value.charged == "no"
+    assert not list(tmp_path.glob("*.mp4"))
+
+
+@needs_burn
+def test_example_manifest_burns_subtitles_end_to_end(tmp_path: Path) -> None:
+    raw = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+    raw["steps"][0]["params"].update(width=320, height=180, duration=4)
+    raw["steps"][1]["params"]["preset"] = "ultrafast"
+    manifest_path = tmp_path / "subs.yaml"
+    manifest_path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    manifest = load_manifest(manifest_path)
+
+    with StateStore(tmp_path / "state.sqlite") as db:
+        orch = _orch(tmp_path, db)
+        outputs = orch.run(manifest)
+        video, srt = outputs["subtitled"]
+        info = verify_media(video)
+        assert video.suffix == ".mp4" and info["has_audio"] is True
+        assert 3.5 <= info["duration"] <= 4.6
+        cues = read_subtitles(srt)
+        by_text = {c.text: c for c in cues}
+        assert set(by_text) == {
+            "서울, 2049년",
+            "비가 그친 뒤에도 도시는 잠들지 않았다.",
+            "오늘 밤, 모든 것이 바뀐다.",
+        }
+        assert by_text["서울, 2049년"].start == 0.0
+        assert by_text["오늘 밤, 모든 것이 바뀐다."].start == pytest.approx(3.2)
+        assert not list((tmp_path / "outputs" / "local").glob("*.ass"))
+        assert all(p.cached for p in orch.plan(manifest))
+
+
+@needs_burn
+def test_subtitle_step_accepts_a_subtitle_file(tmp_path: Path) -> None:
+    srt = tmp_path / "in.srt"
+    srt.write_text("1\n00:00:00,500 --> 00:00:01,500\nHello\n", encoding="utf-8")
+    manifest_path = tmp_path / "m.yaml"
+    manifest_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "file_subs",
+                "steps": [
+                    {"name": "clip", "type": "video.synthetic", "backend": "local",
+                     "params": {"duration": 2, "width": 320, "height": 180}},
+                    {"name": "subs", "type": "video.subtitle", "backend": "local",
+                     "inputs": {"video": "step:clip", "subtitles": str(srt)}, "params": {"preset": "ultrafast"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    video, sidecar = outputs["subs"]
+    assert verify_media(video)["kind"] in ("video", "av")
+    assert [c.text for c in read_subtitles(sidecar)] == ["Hello"]

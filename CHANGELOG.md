@@ -76,6 +76,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `examples/hello_offline.yaml`; CI now builds the wheel, installs it into a clean venv and runs
   `vf demo` there (Linux).
 
+- **`video.subtitle` manifest step**: burns subtitles into any pipeline video (model
+  `local:ffmpeg-subtitle`, routed in both cloud-first and local-first modes) from an `.srt`/`.ass`
+  input or an inline `params.script` with `@at`/`@title` directives; returns the burned MP4 and a
+  sidecar `.srt`, bad input fails as `PRE_SUBMIT` before FFmpeg runs, and re-runs are cache hits.
+  New `examples/hello_subtitles.yaml`, `docs/SUBTITLES.md` section 5, and 11 tests in
+  `tests/test_subtitle_step.py`.
+
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.
 - **Gemini Web Provider Resilience**: Improved `src/videofactory/providers/gemini_web.py` with same-session `"try again"` recovery and media capture hardening, plus expanded unit test coverage in `tests/test_gemini_web.py`.

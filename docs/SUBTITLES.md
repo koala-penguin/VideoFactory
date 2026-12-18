@@ -58,6 +58,32 @@ vf subtitle burn final.mp4 film.ko.ass --out final.ko.mp4 --font "Malgun Gothic"
 - `--font` must be installed. For Korean, Japanese or Chinese pick a CJK font: "Malgun Gothic" or "Yu Gothic" on Windows, "Apple SD Gothic Neo" or "Hiragino Sans" on macOS, "Noto Sans CJK KR/JP/SC" on Linux.
 - Needs an FFmpeg build with libass (the `ass` filter); `vf subtitle burn` says so clearly when it is missing. Paths with drive letters, spaces or quotes work as-is.
 
+## 5. Burn inside a manifest (`video.subtitle`)
+
+A `video.subtitle` step (model `local:ffmpeg-subtitle`, free, offline) burns subtitles into any
+video in the pipeline, such as the output of `video.assemble`. Give it the video in
+`inputs.video` and exactly one source: `inputs.subtitles` (an `.srt`/`.ass` file or a `step:`
+output) or an inline `params.script` written like the script in section 1. It returns the burned
+MP4 first and a sidecar `.srt` second, and re-runs are cache hits.
+
+```yaml
+  - name: subtitled
+    type: video.subtitle
+    backend: local
+    inputs:
+      video: step:final_cut
+    params:
+      font: "Noto Sans CJK KR"   # also font_size, crf, preset, start, cps, max_width, ...
+      script: |
+        @title 서울, 2049년
+        비가 그친 뒤에도 도시는 잠들지 않았다.
+        @at 3.2
+        오늘 밤, 모든 것이 바뀐다.
+```
+
+Try it with `vf --workspace ./local/subs run examples/hello_subtitles.yaml`. The sidecar `.srt`
+has no styles, so players show location titles there as ordinary subtitles.
+
 ## Python API
 
 Everything is available from `videofactory.subtitles` (pure Python) and `videofactory.subtitle_burn` (FFmpeg):
