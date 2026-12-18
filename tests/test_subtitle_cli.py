@@ -1,0 +1,106 @@
+"""Offline tests for the `vf subtitle build` / `vf subtitle convert` CLI."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from videofactory.cli import main
+from videofactory.subtitle_cli import default_output_path, read_script_lines
+from videofactory.subtitles import Cue, read_subtitles, write_subtitles
+
+
+def _invoke(*args: str):  # type: ignore[no-untyped-def]
+    return CliRunner().invoke(main, ["subtitle", *args], catch_exceptions=False)
+
+
+def test_read_script_lines_skips_blanks_and_comments(tmp_path: Path) -> None:
+    script = tmp_path / "film.txt"
+    script.write_text("\ufeff# scene 1\n\nFirst line.\n   \n  # note\n두 번째 줄\n", encoding="utf-8")
+    assert read_script_lines(script) == ["First line.", "두 번째 줄"]
+
+
+def test_default_output_path_adds_language_and_format() -> None:
+    assert default_output_path(Path("dir/film.txt"), "srt", "ko") == Path("dir/film.ko.srt")
+    assert default_output_path(Path("film.txt"), "ass", None) == Path("film.ass")
+    import click
+
+    for bad in ("", "../x", "ko/kr"):
+        with pytest.raises(click.BadParameter):
+            default_output_path(Path("film.txt"), "srt", bad)
+
+
+def test_build_writes_language_named_srt(tmp_path: Path) -> None:
+    script = tmp_path / "film.txt"
+    script.write_text("안녕하세요, 여러분.\n오늘은 서울의 밤하늘을 함께 보러 갑니다.\n", encoding="utf-8")
+    result = _invoke("build", str(script), "--lang", "ko", "--start", "0.5")
+    assert result.exit_code == 0, result.output
+    out = tmp_path / "film.ko.srt"
+    assert "Wrote 2 cues" in result.output
+    cues = read_subtitles(out)
+    assert [c.text for c in cues] == ["안녕하세요, 여러분.", "오늘은 서울의 밤하늘을 함께 보러 갑니다."]
+    assert cues[0].start == 0.5 and cues[1].start > cues[0].end
+
+
+def test_build_ass_from_out_suffix_with_resolution_and_font(tmp_path: Path) -> None:
+    script = tmp_path / "s.txt"
+    script.write_text("Hello there.\n", encoding="utf-8")
+    out = tmp_path / "subs" / "s.en.ass"
+    result = _invoke("build", str(script), "--out", str(out), "--width", "1280", "--height", "720",
+                     "--font", "Noto Sans CJK KR")
+    assert result.exit_code == 0, result.output
+    ass = out.read_text(encoding="utf-8")
+    assert "PlayResY: 720" in ass and "Style: Default,Noto Sans CJK KR,36," in ass
+
+
+def test_build_rejects_mismatched_suffix_empty_script_and_bad_font(tmp_path: Path) -> None:
+    script = tmp_path / "s.txt"
+    script.write_text("Hello.\n", encoding="utf-8")
+    runner = CliRunner()
+    bad_suffix = runner.invoke(main, ["subtitle", "build", str(script), "--format", "ass", "--out", str(tmp_path / "x.srt")])
+    assert bad_suffix.exit_code != 0 and "does not end in .ass" in bad_suffix.output
+    empty = tmp_path / "empty.txt"
+    empty.write_text("# only a comment\n", encoding="utf-8")
+    no_lines = runner.invoke(main, ["subtitle", "build", str(empty)])
+    assert no_lines.exit_code != 0 and "No subtitle lines" in no_lines.output
+    bad_font = runner.invoke(main, ["subtitle", "build", str(script), "--format", "ass", "--font", "A,B"])
+    assert bad_font.exit_code != 0 and "Font name" in bad_font.output
+
+
+def test_convert_srt_to_ass_and_back_with_shift(tmp_path: Path) -> None:
+    src = write_subtitles([Cue(1.0, 2.0, "one"), Cue(3.0, 4.5, "二つ目")], tmp_path / "a.srt")
+    result = _invoke("convert", str(src))
+    assert result.exit_code == 0, result.output
+    ass_path = tmp_path / "a.ass"
+    assert [c.text for c in read_subtitles(ass_path)] == ["one", "二つ目"]
+
+    back = tmp_path / "b.srt"
+    result = _invoke("convert", str(ass_path), "--out", str(back), "--shift", "-1.5")
+    assert result.exit_code == 0, result.output
+    cues = read_subtitles(back)
+    assert [(c.start, c.end, c.text) for c in cues] == [(0.0, 0.5, "one"), (1.5, 3.0, "二つ目")]
+
+
+def test_convert_warns_on_fast_cues_and_rejects_bad_input(tmp_path: Path) -> None:
+    src = write_subtitles([Cue(0.0, 0.4, "Far too many words for this cue")], tmp_path / "fast.srt")
+    result = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--max-cps", "17"])
+    assert result.exit_code == 0
+    assert "warning: Cue 1 reads at" in result.output
+
+    broken = tmp_path / "broken.srt"
+    broken.write_text("1\nnope\ntext\n", encoding="utf-8")
+    bad = CliRunner().invoke(main, ["subtitle", "convert", str(broken)])
+    assert bad.exit_code != 0 and "expected 'start --> end'" in bad.output
+
+    same = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--out", str(src)])
+    assert same.exit_code != 0 and "same file" in same.output
+
+    vtt = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--out", str(tmp_path / "x.vtt")])
+    assert vtt.exit_code != 0 and ".srt or .ass" in vtt.output
+
+
+def test_subtitle_group_is_listed_in_vf_help() -> None:
+    result = CliRunner().invoke(main, ["--help"])
+    assert "subtitle" in result.output

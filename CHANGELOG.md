@@ -28,6 +28,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `auto_time()` reading-speed timing (columns per second, min/max duration, gaps) that splits long lines into several cues, plus `shift_cues()` and `validate_cues()` (overlaps, reading speed).
   - Location titles (`location_title()`) render top-left in their own ASS `Title` style; ASS sizes and margins scale with the video height, and user text cannot inject ASS override tags.
   - 28 offline tests in `tests/test_subtitles.py`.
+- **`vf subtitle build` and `vf subtitle convert` CLI** *(roadmap: `vf subtitle`, part 2)*:
+  - `vf subtitle build SCRIPT` times a plain-text script (one subtitle per line, `#` comments) by reading speed and writes `.srt` or `.ass`; `--lang ko` names the output `film.ko.srt`, and `--cps`, `--start`, `--gap`, `--min-duration`, `--max-duration`, `--max-width`, `--max-lines` tune timing and wrapping.
+  - `vf subtitle convert SOURCE` converts between `.srt` and `.ass`, with `--shift` to retime every cue and `--max-cps` reading-speed warnings. ASS output takes `--width`, `--height` and `--font`.
+  - Subtitle cues now reject non-finite times, ASS timestamps reject minutes or seconds above 59, and `shift_cues()` drops cues that round to zero length (review fixes).
+  - 8 CLI tests in `tests/test_subtitle_cli.py`.
 
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.

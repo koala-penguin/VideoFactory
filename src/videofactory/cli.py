@@ -22,6 +22,7 @@ from .providers.local_media import assemble_video
 from .providers.notebooklm import default_nlm_exe
 from .state import StateStore
 from .studio import create_app
+from .subtitle_cli import subtitle
 
 console = Console(stderr=True)
 
@@ -320,3 +321,6 @@ def flow_image(
 def mcp(ctx: click.Context) -> None:
     """Run the unified VideoFactory stdio MCP server."""
     run_mcp(ctx.obj["workspace"])
+
+
+main.add_command(subtitle)
