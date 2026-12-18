@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **No-Login Offline Demo (`examples/hello_offline.yaml`)**:
+  - Renders an 8-second 1280x720 MP4 with 48 kHz stereo audio end to end using only FFmpeg and Pillow: no browser logins, no cloud credits, no GPU and no network. Run it with `vf --workspace ./local/hello run examples/hello_offline.yaml`.
+  - New built-in local step types `image.synthetic` (`local:pillow-synth`, text-free gradient cards) and `video.synthetic` (`local:ffmpeg-synth`, allowlisted lavfi test patterns with an optional sine tone), registered in both `cloud_first_routing` and `local_first_routing`. All parameters are validated before they reach FFmpeg and fail as `PRE_SUBMIT` with `charged="no"`.
+  - Tests in `tests/test_hello_offline_demo.py` run the demo through the orchestrator (with a provider factory that fails if any provider is touched), confirm the second run is a cache hit, and run it through the `vf run` CLI.
 - **Standalone 0-Credit Google Flow Image Tool (`vf_flow_image` MCP & `vf flow-image` CLI)**:
   - Shared `run_flow_image()` helper in `src/videofactory/flow_image.py` supporting `flow:nano-pro`, `flow:nano2`, and `flow:nano2-lite` (t2i and multi-reference i2i), `character_profile=True` 4-panel turnaround framing, `seed` cache control (`seed=0` shares the default SHA-256 cache), optional `out_file` copy, and strict `allow_fallback=False` / `max_credits=0.0` defaults so Gemini app quota and paid Flow video credits are never touched.
   - Unit tests in `tests/test_mcp_flow_image.py` and `tests/test_comfy_flow_node.py`.

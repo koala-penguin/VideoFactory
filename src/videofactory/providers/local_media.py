@@ -1,8 +1,10 @@
-"""Local free media utilities: FFprobe verification and FFmpeg 48kHz native-audio assembly."""
+"""Local free media utilities: FFprobe verification, FFmpeg 48kHz native-audio assembly,
+and synthetic offline test media (lavfi clips, Pillow gradient cards)."""
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -113,6 +115,189 @@ def generate_tts(
 ) -> Path:
     """Blocked stub: Edge TTS is permanently banned; prefer native video AI audio."""
     raise ProviderError(_EDGE_TTS_BAN_MSG, error_class=ErrorClass.GUARDRAIL, charged="no")
+
+
+# --- Synthetic offline media (no logins, no GPU, no network) ---------------------------------
+
+SYNTHETIC_VIDEO_PATTERNS: frozenset[str] = frozenset(
+    {"testsrc2", "testsrc", "smptebars", "smptehdbars", "rgbtestsrc", "mandelbrot", "life", "color"}
+)
+_COLOR_RE = re.compile(r"^(?:#[0-9A-Fa-f]{6}|[A-Za-z]{3,20})$")
+
+
+def _synthetic_int(value: Any, name: str, lo: int, hi: int) -> int:
+    try:
+        num = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ProviderError(
+            f"Synthetic media param '{name}' must be an integer, got {value!r}",
+            error_class=ErrorClass.PRE_SUBMIT,
+            charged="no",
+        ) from exc
+    if not lo <= num <= hi:
+        raise ProviderError(
+            f"Synthetic media param '{name}'={num} is outside [{lo}, {hi}]",
+            error_class=ErrorClass.PRE_SUBMIT,
+            charged="no",
+        )
+    return num
+
+
+def _synthetic_float(value: Any, name: str, lo: float, hi: float) -> float:
+    try:
+        num = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ProviderError(
+            f"Synthetic media param '{name}' must be a number, got {value!r}",
+            error_class=ErrorClass.PRE_SUBMIT,
+            charged="no",
+        ) from exc
+    if not lo <= num <= hi:
+        raise ProviderError(
+            f"Synthetic media param '{name}'={num} is outside [{lo}, {hi}]",
+            error_class=ErrorClass.PRE_SUBMIT,
+            charged="no",
+        )
+    return num
+
+
+def _synthetic_color(value: Any, name: str) -> str:
+    text = str(value).strip()
+    if not _COLOR_RE.match(text):
+        raise ProviderError(
+            f"Synthetic media param '{name}'={value!r} must be a color name or #RRGGBB",
+            error_class=ErrorClass.PRE_SUBMIT,
+            charged="no",
+        )
+    return text
+
+
+def generate_synthetic_video(
+    out_path: Path,
+    *,
+    pattern: str = "testsrc2",
+    duration: float = 3.0,
+    width: int = 1280,
+    height: int = 720,
+    fps: int = 30,
+    tone_hz: float = 440.0,
+    color: str = "black",
+) -> Path:
+    """Render an FFmpeg lavfi test clip with an optional 48 kHz stereo sine tone.
+
+    Used by the no-login offline demo (`examples/hello_offline.yaml`): every value is
+    validated against an allowlist before it reaches the lavfi graph.
+    """
+    if pattern not in SYNTHETIC_VIDEO_PATTERNS:
+        raise ProviderError(
+            f"Unknown synthetic video pattern '{pattern}' (allowed: {sorted(SYNTHETIC_VIDEO_PATTERNS)})",
+            error_class=ErrorClass.PRE_SUBMIT,
+            charged="no",
+        )
+    dur = _synthetic_float(duration, "duration", 0.5, 60.0)
+    w = _synthetic_int(width, "width", 64, 3840)
+    h = _synthetic_int(height, "height", 64, 2160)
+    rate = _synthetic_int(fps, "fps", 1, 60)
+    tone = _synthetic_float(tone_hz, "tone_hz", 0.0, 20000.0)
+    if w % 2 or h % 2:
+        raise ProviderError(
+            f"Synthetic video size {w}x{h} must use even dimensions for yuv420p",
+            error_class=ErrorClass.PRE_SUBMIT,
+            charged="no",
+        )
+
+    if pattern == "color":
+        src = f"color=c={_synthetic_color(color, 'color')}:s={w}x{h}:r={rate}:d={dur:.3f}"
+    else:
+        src = f"{pattern}=s={w}x{h}:r={rate}:d={dur:.3f}"
+    if tone > 0:
+        audio_src = f"sine=frequency={tone:g}:sample_rate=48000:duration={dur:.3f}"
+        audio_filter = ["-af", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
+    else:
+        audio_src = f"anullsrc=channel_layout=stereo:sample_rate=48000:d={dur:.3f}"
+        audio_filter = []
+
+    ffmpeg = find_ffmpeg_bin("ffmpeg")
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        ffmpeg,
+        "-nostdin",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        src,
+        "-f",
+        "lavfi",
+        "-i",
+        audio_src,
+        *audio_filter,
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-t",
+        f"{dur:.3f}",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-ar",
+        "48000",
+        str(out),
+    ]
+    _run_ffmpeg(cmd, context_label=f"synthetic video ({pattern})")
+    verify_media(out)
+    return out
+
+
+def generate_synthetic_image(
+    out_path: Path,
+    *,
+    width: int = 1280,
+    height: int = 720,
+    color_a: str = "#1B2A4A",
+    color_b: str = "#F2A65A",
+    direction: str = "horizontal",
+) -> Path:
+    """Render a text-free two-color gradient card with Pillow (no FFmpeg, no network)."""
+    from PIL import ImageColor
+
+    w = _synthetic_int(width, "width", 16, 7680)
+    h = _synthetic_int(height, "height", 16, 4320)
+    if direction not in ("horizontal", "vertical"):
+        raise ProviderError(
+            f"Synthetic image direction must be 'horizontal' or 'vertical', got {direction!r}",
+            error_class=ErrorClass.PRE_SUBMIT,
+            charged="no",
+        )
+    try:
+        start = ImageColor.getrgb(_synthetic_color(color_a, "color_a"))[:3]
+        end = ImageColor.getrgb(_synthetic_color(color_b, "color_b"))[:3]
+    except ValueError as exc:
+        raise ProviderError(str(exc), error_class=ErrorClass.PRE_SUBMIT, charged="no") from exc
+
+    steps = w if direction == "horizontal" else h
+    strip = Image.new("RGB", (steps, 1) if direction == "horizontal" else (1, steps))
+    denom = max(steps - 1, 1)
+    for i in range(steps):
+        t = i / denom
+        px = tuple(round(a + (b - a) * t) for a, b in zip(start, end))
+        strip.putpixel((i, 0) if direction == "horizontal" else (0, i), px)
+    img = strip.resize((w, h), Image.Resampling.NEAREST)
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out, format="PNG")
+    verify_media(out)
+    return out
 
 
 def _concat_quote(path: Path) -> str:

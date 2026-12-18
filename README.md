@@ -162,6 +162,17 @@ Example `vf plan` output:
 └────────────┴──────────┴─────────┴───────────────┴──────────────────────────────┴────────┘
 ```
 
+### Render a Real MP4 Offline (Zero Logins, Zero Credits)
+
+Prove the whole pipeline works before connecting any account. [`examples/hello_offline.yaml`](examples/hello_offline.yaml) renders an 8-second 720p MP4 with 48 kHz stereo audio using only FFmpeg and Pillow: a text-free gradient title card, SMPTE color bars and a moving test pattern, each with a sine tone, stitched by the same `video.assemble` step that finishes real films.
+
+```bash
+vf --workspace ./local/hello plan examples/hello_offline.yaml
+vf --workspace ./local/hello run examples/hello_offline.yaml   # ~5s; re-runs are instant cache hits
+```
+
+It exercises the planner, the SQLite ledger, the SHA-256 asset cache and FFmpeg assembly, and never opens a browser, calls a cloud provider or needs a GPU. The built-in `image.synthetic` (`local:pillow-synth`) and `video.synthetic` (`local:ffmpeg-synth`) steps also make handy placeholders while you block out a real project.
+
 ### Render a Video (Requires 1+ Configured Backend)
 
 ```bash
@@ -231,7 +242,7 @@ Then register models in [`src/videofactory/config/models.yaml`](src/videofactory
 ### Open-Source Roadmap
 
 - [ ] **Official Free-Tier & Web Video Providers `help wanted`**: Kling AI, Hailuo / MiniMax, Pika, Runway, Luma Dream Machine, PixVerse, Vidu, Wan 2.2 / 2.6, HunyuanVideo / SkyReels, Fal/Replicate open-weight adapters
-- [ ] **No-Login Offline Demo (`examples/hello_offline.yaml`) `good first issue`**: End-to-end FFmpeg + synthetic media runnable with zero browser logins
+- [x] **No-Login Offline Demo (`examples/hello_offline.yaml`)**: Shipped end-to-end FFmpeg + synthetic media run (`image.synthetic` / `video.synthetic` local steps) with zero browser logins, covered by CI
 - [x] **ComfyUI Open-Weight Workflow Pack (MiniMax-H3 & LTX-2.5)**: Shipped 5 non-API GUI workflows under [`workflows/`](workflows/) + `comfyui-videofactory-flow` custom node *(Wan 2.2 / HunyuanVideo & auto VRAM tiering still `help wanted`)*
 - [ ] **Multi-Language Subtitle Engine (`vf subtitle`) `help wanted`**: Built-in `.srt`/`.ass` timing, location titles, and FFmpeg hard-burn CLI
 - [ ] **Provider Plugin SDK `help wanted`**: Entry-point plugin discovery (`videofactory.providers`) + PyPI distribution (`pipx install videofactory`)
