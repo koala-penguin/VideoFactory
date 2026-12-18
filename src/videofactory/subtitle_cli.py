@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import click
@@ -112,7 +113,10 @@ def subtitle_build(
     out = out_file or default_output_path(script, fmt, lang)
     if out.suffix.lower() != f".{fmt}":
         raise click.BadParameter(f"output {out.name} does not end in .{fmt}", param_hint="--out")
-    lines = read_script_lines(script)
+    try:
+        lines = read_script_lines(script)
+    except UnicodeDecodeError as exc:
+        raise click.ClickException(f"{script}: not UTF-8 text ({exc.reason})") from exc
     if not lines:
         raise click.ClickException(f"No subtitle lines in {script}")
     try:
@@ -142,6 +146,8 @@ def subtitle_convert(
     font: str,
 ) -> None:
     """Convert SOURCE between .srt and .ass, optionally shifting all cues in time."""
+    if not math.isfinite(shift):
+        raise click.BadParameter("must be a finite number of seconds", param_hint="--shift")
     try:
         cues = read_subtitles(source)
     except (SubtitleError, UnicodeDecodeError) as exc:

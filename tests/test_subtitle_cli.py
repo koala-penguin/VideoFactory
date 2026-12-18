@@ -104,3 +104,15 @@ def test_convert_warns_on_fast_cues_and_rejects_bad_input(tmp_path: Path) -> Non
 def test_subtitle_group_is_listed_in_vf_help() -> None:
     result = CliRunner().invoke(main, ["--help"])
     assert "subtitle" in result.output
+
+
+def test_build_rejects_non_utf8_script_and_convert_rejects_non_finite_shift(tmp_path: Path) -> None:
+    script = tmp_path / "latin1.txt"
+    script.write_bytes("caf\xe9 cr\xe8me\n".encode("latin-1"))
+    bad = CliRunner().invoke(main, ["subtitle", "build", str(script)])
+    assert bad.exit_code != 0 and "not UTF-8" in bad.output
+
+    src = write_subtitles([Cue(0.0, 1.0, "x")], tmp_path / "a.srt")
+    for value in ("inf", "nan", "-inf"):
+        res = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--shift", value])
+        assert res.exit_code != 0 and "finite" in res.output
