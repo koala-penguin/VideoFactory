@@ -248,6 +248,8 @@ class MyVideoProvider:
 
 Then register models in [`src/videofactory/config/models.yaml`](src/videofactory/config/models.yaml), add mock + fallback tests under `tests/`, and run `pytest -v` (zero live accounts required).
 
+Or ship it as a separate package: a `videofactory.providers` entry point plus a `vf_models` declaration adds the backend and its models without touching this repo. See [docs/PLUGINS.md](docs/PLUGINS.md) and the runnable [`examples/plugins/vf-example-plugin/`](examples/plugins/vf-example-plugin/).
+
 ### Open-Source Roadmap
 
 - [ ] **Official Free-Tier & Web Video Providers `help wanted`**: Kling AI, Hailuo / MiniMax, Pika, Runway, Luma Dream Machine, PixVerse, Vidu, Wan 2.2 / 2.6, HunyuanVideo / SkyReels, Fal/Replicate open-weight adapters
