@@ -329,24 +329,35 @@ def plugins_cmd() -> None:
     """List third-party provider plugins (entry-point group `videofactory.providers`)."""
     from rich.markup import escape
 
-    from .plugins import DISABLE_ENV, ENTRY_POINT_GROUP, discover_provider_plugins, plugins_disabled
+    from .models import ModelRegistry
+    from .plugins import (
+        DISABLE_ENV,
+        ENTRY_POINT_GROUP,
+        discover_provider_plugins,
+        plugins_disabled,
+        register_plugin_models,
+    )
 
     out = Console()
     if plugins_disabled():
         out.print(f"Provider plugins are disabled ({DISABLE_ENV} is set).")
         return
-    found = discover_provider_plugins()
+    found = register_plugin_models(ModelRegistry(), discover_provider_plugins())
     if not found.plugins and not found.problems:
         out.print(f"No provider plugins installed (entry-point group '{ENTRY_POINT_GROUP}').")
         return
     table = Table(title="VideoFactory Provider Plugins")
     table.add_column("Backend")
     table.add_column("Status")
+    table.add_column("Models")
     table.add_column("Source")
     for name, plugin in sorted(found.plugins.items()):
-        table.add_row(escape(name), "[green]loaded[/green]", escape(plugin.source))
+        models = ", ".join(m.id for m in plugin.models) or "-"
+        table.add_row(escape(name), "[green]loaded[/green]", escape(models), escape(plugin.source))
     for problem in found.problems:
-        table.add_row(escape(problem.name), f"[red]skipped[/red]: {escape(problem.error)}", escape(problem.source))
+        table.add_row(
+            escape(problem.name), f"[red]skipped[/red]: {escape(problem.error)}", "-", escape(problem.source)
+        )
     out.print(table)
 
 

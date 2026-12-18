@@ -15,6 +15,20 @@ whose ``__init__`` takes a single ``ctx`` argument works as a factory too.
 Safety rules: plugins can never replace a built-in backend, names must be lowercase identifiers,
 a broken plugin is reported instead of breaking the others, and ``VF_DISABLE_PLUGINS=1`` turns
 discovery off entirely. Plugins are ordinary installed Python code, so only install ones you trust.
+
+A plugin can also put its models in the router by giving the factory a ``vf_models`` attribute
+with ``models.yaml``-style entries (ids must start with ``<backend>:``)::
+
+    create_provider.vf_models = {
+        "kling_web:kling-2": {
+            "task_types": ["video.generate"],
+            "cost_tier": "TIER_1_WEB_FREE_QUOTA",
+            "cost_class": "free",
+            "max_duration_s": 10,
+        },
+    }
+
+Plugin models are routed after the built-in ones, and can never replace a built-in model id.
 """
 
 from __future__ import annotations
@@ -27,6 +41,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+from .models import ModelRegistry, ModelSpec, ModelValidationError, model_spec_from_config
 from .providers.base import ErrorClass, Provider, ProviderError
 
 ENTRY_POINT_GROUP = "videofactory.providers"
@@ -34,6 +49,17 @@ DISABLE_ENV = "VF_DISABLE_PLUGINS"
 BUILTIN_BACKENDS = frozenset({"comfyui", "flow", "chatgpt_web", "gemini_web", "notebooklm", "local"})
 REQUIRED_METHODS = ("preflight", "submit", "reconcile", "poll", "download")
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
+MODELS_ATTR = "vf_models"
+MAX_PLUGIN_MODELS = 50
+COST_TIERS = frozenset({"TIER_0_LOCAL_FREE", "TIER_1_WEB_FREE_QUOTA", "TIER_2_SUBSCRIPTION_CREDITS"})
+COST_CLASSES = frozenset({"free", "metered"})
+_MODEL_KEYS = frozenset(
+    {
+        "backend", "task_types", "cost_tier", "cost_class", "cli_model", "tool_mode",
+        "upscale_model", "max_duration_s", "max_refs", "retires_on", "replacement", "notes",
+    }
+)
+_STR_KEYS = ("cli_model", "tool_mode", "upscale_model", "retires_on", "replacement", "notes")
 
 
 @dataclass(frozen=True)
@@ -51,6 +77,7 @@ class ProviderPlugin:
     name: str
     factory: Callable[[ProviderContext], Any]
     source: str  # "dist-name 1.2.3 (module:attr)"
+    models: tuple[ModelSpec, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -110,8 +137,68 @@ def discover_provider_plugins(entry_points: Iterable[metadata.EntryPoint] | None
         if not callable(factory):
             found.problems.append(PluginProblem(name, src, "entry point is not callable"))
             continue
-        found.plugins[name] = ProviderPlugin(name=name, factory=factory, source=src)
+        try:
+            models = plugin_model_specs(name, getattr(factory, MODELS_ATTR, None))
+        except ValueError as exc:
+            found.problems.append(PluginProblem(name, src, f"bad {MODELS_ATTR}: {exc}"))
+            continue
+        found.plugins[name] = ProviderPlugin(name=name, factory=factory, source=src, models=models)
     return found
+
+
+def plugin_model_specs(backend: str, raw: Any) -> tuple[ModelSpec, ...]:
+    """Validate a plugin's ``vf_models`` declaration; raises ValueError with a short reason."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, dict):
+        raise ValueError("must be a dict of model id -> settings")
+    if len(raw) > MAX_PLUGIN_MODELS:
+        raise ValueError(f"at most {MAX_PLUGIN_MODELS} models per plugin")
+    specs: list[ModelSpec] = []
+    for model_id, cfg in raw.items():
+        if not isinstance(model_id, str) or not model_id.startswith(f"{backend}:") or model_id == f"{backend}:":
+            raise ValueError(f"model id {model_id!r} must start with '{backend}:'")
+        if not isinstance(cfg, dict):
+            raise ValueError(f"{model_id}: settings must be a dict")
+        unknown = sorted(set(cfg) - _MODEL_KEYS, key=str)
+        if unknown:
+            raise ValueError(f"{model_id}: unknown key(s) {', '.join(map(str, unknown))}")
+        if cfg.get("backend", backend) != backend:
+            raise ValueError(f"{model_id}: backend must be '{backend}'")
+        task_types = cfg.get("task_types")
+        if (
+            not isinstance(task_types, list | tuple)
+            or not task_types
+            or not all(isinstance(t, str) and t.strip() for t in task_types)
+        ):
+            raise ValueError(f"{model_id}: task_types must be a non-empty list of strings")
+        if cfg.get("cost_tier") not in COST_TIERS:
+            raise ValueError(f"{model_id}: cost_tier must be one of {', '.join(sorted(COST_TIERS))}")
+        if cfg.get("cost_class") not in COST_CLASSES:
+            raise ValueError(f"{model_id}: cost_class must be 'free' or 'metered'")
+        for key in ("max_duration_s", "max_refs"):
+            val = cfg.get(key)
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val <= 0):
+                raise ValueError(f"{model_id}: {key} must be a positive integer")
+        for key in _STR_KEYS:
+            if cfg.get(key) is not None and not isinstance(cfg[key], str):
+                raise ValueError(f"{model_id}: {key} must be a string")
+        specs.append(model_spec_from_config(model_id, {**cfg, "backend": backend, "task_types": list(task_types)}))
+    return tuple(specs)
+
+
+def register_plugin_models(registry: ModelRegistry, discovery: PluginDiscovery) -> PluginDiscovery:
+    """Add each plugin's models to ``registry``; a plugin whose models clash is dropped and reported."""
+    for name in sorted(discovery.plugins):
+        plugin = discovery.plugins[name]
+        if not plugin.models:
+            continue
+        try:
+            registry.register_models(list(plugin.models))
+        except ModelValidationError as exc:
+            discovery.problems.append(PluginProblem(name, plugin.source, str(exc)))
+            del discovery.plugins[name]
+    return discovery
 
 
 def check_provider(obj: Any, expected_name: str) -> Provider:

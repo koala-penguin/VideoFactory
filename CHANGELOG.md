@@ -53,6 +53,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Plugins can't replace built-in backends, names must be lowercase identifiers, duplicate names are dropped, import or construction errors and providers missing a protocol method or with a mismatched `name` fail as `PRE_SUBMIT` with `charged="no"` without affecting other backends, and `VF_DISABLE_PLUGINS=1` turns discovery off.
   - 7 tests in `tests/test_plugins.py`.
 
+- **Provider Plugin SDK, plugin models in the router** *(roadmap: Provider Plugin SDK, part 2)*:
+  a plugin factory can declare `vf_models` with `models.yaml`-style entries (ids must start with
+  `<backend>:`, `task_types`, `cost_tier` and `cost_class` required, unknown keys rejected). The
+  orchestrator adds them to its `ModelRegistry` through the new all-or-nothing
+  `ModelRegistry.register_models()`, routes them after the built-in models, and drops (and reports)
+  a plugin whose model id or `cli_model` alias would take over an existing one. `vf plugins` now
+  lists each plugin's models.
+
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.
 - **Gemini Web Provider Resilience**: Improved `src/videofactory/providers/gemini_web.py` with same-session `"try again"` recovery and media capture hardening, plus expanded unit test coverage in `tests/test_gemini_web.py`.
