@@ -37,6 +37,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `vf subtitle convert SOURCE` converts between `.srt` and `.ass`, with `--shift` to retime every cue and `--max-cps` reading-speed warnings. ASS output takes `--width`, `--height` and `--font`.
   - Subtitle cues now reject non-finite times, ASS timestamps reject minutes or seconds above 59, and `shift_cues()` drops cues that round to zero length (review fixes).
   - 8 CLI tests in `tests/test_subtitle_cli.py`.
+- **`vf subtitle burn` FFmpeg/libass hard-burn** *(roadmap: `vf subtitle`, part 3)*:
+  - `vf subtitle burn VIDEO SUBS --out OUT` (and `burn_subtitles()` in `src/videofactory/subtitle_burn.py`) rewrites SRT or ASS subtitles as ASS sized to the video's own resolution and burns them in with libx264 (`--crf`, `--preset`), copying audio streams untouched.
+  - FFmpeg runs inside a private temp folder and loads `subs.ass` by relative name, so Windows drive letters, spaces and quotes in paths never need filtergraph escaping.
+  - `--font` picks an installed font (for Korean, Japanese or Chinese, a CJK font such as "Malgun Gothic" or "Noto Sans CJK KR"); `--font-size` overrides the default 5% of video height. Location titles from ASS input stay top-left.
+  - `vf subtitle build` reports a non-UTF-8 script as a clean error and `vf subtitle convert` rejects a non-finite `--shift` (review fixes).
+  - 4 tests in `tests/test_subtitle_burn.py` render a tiny lavfi clip and check pixels where the dialogue and title should appear (skipped when FFmpeg has no libass).
 
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.

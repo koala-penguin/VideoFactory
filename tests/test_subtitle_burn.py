@@ -1,0 +1,111 @@
+"""Tests for `vf subtitle burn` (FFmpeg + libass hard-burn). Skipped when FFmpeg/libass is missing."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+from PIL import Image, ImageChops
+
+from videofactory.cli import main
+from videofactory.providers.local_media import verify_media
+from videofactory.subtitle_burn import BurnError, burn_subtitles, has_libass, probe_video_size
+from videofactory.subtitles import Cue, location_title, write_subtitles
+
+pytestmark = pytest.mark.skipif(
+    not (shutil.which("ffmpeg") and shutil.which("ffprobe") and has_libass()),
+    reason="FFmpeg with libass is not installed",
+)
+
+
+def _make_clip(path: Path, *, audio: bool = True) -> Path:
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x203040:s=320x180:d=2:r=10"]
+    if audio:
+        cmd += ["-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=48000", "-c:a", "aac", "-shortest"]
+    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)]
+    subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL)
+    return path
+
+
+def _frame(video: Path, t: float, dest: Path) -> Image.Image:
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-ss", str(t), "-i", str(video), "-frames:v", "1", str(dest)],
+        check=True, stdin=subprocess.DEVNULL,
+    )
+    with Image.open(dest) as im:
+        return im.convert("RGB")
+
+
+def _changed_pixels(a: Image.Image, b: Image.Image, region: tuple[int, int, int, int]) -> int:
+    diff = ImageChops.difference(a.crop(region), b.crop(region)).convert("L")
+    return diff.point(lambda v: 255 if v > 40 else 0).histogram()[255]
+
+
+# Folder names with a space, an apostrophe and a colon-like character exercise path handling.
+def _odd_dir(tmp_path: Path) -> Path:
+    d = tmp_path / "my clips' (v1)"
+    d.mkdir()
+    return d
+
+
+def test_probe_video_size(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "c.mp4", audio=False)
+    assert probe_video_size(clip) == (320, 180)
+
+
+def test_burn_draws_dialogue_and_title_and_keeps_audio(tmp_path: Path) -> None:
+    work = _odd_dir(tmp_path)
+    clip = _make_clip(work / "in.mp4")
+    subs = write_subtitles(
+        [Cue(0.0, 1.0, "안녕하세요 Hello"), location_title("Seoul", 1.0, 1.0)], work / "in.ko.ass"
+    )  # ASS keeps the title's top-left style; SRT has no styling
+    out = burn_subtitles(clip, subs, work / "out" / "in.ko.mp4", preset="ultrafast")
+    info = verify_media(out)
+    assert info["has_audio"] is True
+    assert info["duration"] == pytest.approx(2.0, abs=0.25)
+
+    src_a, out_a = _frame(clip, 0.5, tmp_path / "s0.png"), _frame(out, 0.5, tmp_path / "o0.png")
+    src_b, out_b = _frame(clip, 1.5, tmp_path / "s1.png"), _frame(out, 1.5, tmp_path / "o1.png")
+    bottom, top_left = (0, 120, 320, 180), (0, 0, 160, 60)
+    # First second: dialogue at the bottom, nothing top-left.
+    assert _changed_pixels(src_a, out_a, bottom) > 30
+    assert _changed_pixels(src_a, out_a, top_left) < 5
+    # Second second: location title top-left, no dialogue at the bottom.
+    assert _changed_pixels(src_b, out_b, top_left) > 30
+    assert _changed_pixels(src_b, out_b, bottom) < 5
+
+
+def test_cli_burn_with_ass_input_and_no_audio(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "silent.mp4", audio=False)
+    subs = write_subtitles([Cue(0.0, 2.0, "Silent film")], tmp_path / "s.ass")
+    out = tmp_path / "burned.mp4"
+    result = CliRunner().invoke(
+        main, ["subtitle", "burn", str(clip), str(subs), "--out", str(out), "--preset", "ultrafast", "--font-size", "20"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "Burned subtitles" in result.output
+    assert verify_media(out)["has_audio"] is False
+
+
+def test_burn_rejects_bad_inputs(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "c.mp4", audio=False)
+    subs = write_subtitles([Cue(0.0, 1.0, "x")], tmp_path / "s.srt")
+    with pytest.raises(BurnError, match="different file"):
+        burn_subtitles(clip, subs, clip)
+    with pytest.raises(BurnError, match="preset"):
+        burn_subtitles(clip, subs, tmp_path / "o.mp4", preset="warp")
+    with pytest.raises(BurnError, match="crf"):
+        burn_subtitles(clip, subs, tmp_path / "o.mp4", crf=99)
+    empty = tmp_path / "empty.srt"
+    empty.write_text("", encoding="utf-8")
+    with pytest.raises(BurnError, match="No subtitle cues"):
+        burn_subtitles(clip, empty, tmp_path / "o.mp4")
+    not_video = tmp_path / "notes.txt.mp4"
+    not_video.write_bytes(b"not a video")
+    with pytest.raises(BurnError):
+        burn_subtitles(not_video, subs, tmp_path / "o.mp4")
+    res = CliRunner().invoke(main, ["subtitle", "burn", str(clip), str(subs), "--out", str(clip)])
+    assert res.exit_code != 0 and "different file" in res.output

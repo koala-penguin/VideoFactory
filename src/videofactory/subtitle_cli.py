@@ -1,4 +1,4 @@
-"""`vf subtitle` command group: build subtitles from a script and convert between SRT and ASS."""
+"""`vf subtitle` command group: build subtitles from a script, convert between SRT and ASS, burn into video."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from pathlib import Path
 
 import click
 
+from .subtitle_burn import X264_PRESETS, BurnError, burn_subtitles
 from .subtitles import (
     DEFAULT_CPS,
     DEFAULT_MAX_LINES,
@@ -163,3 +164,24 @@ def subtitle_convert(
     if shift:
         cues = shift_cues(cues, shift)
     _write(cues, out_file, fmt, width, height, font, max_cps=max_cps)
+
+
+@subtitle.command("burn")
+@click.argument("video", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("subs", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--out", "out_file", required=True, type=click.Path(dir_okay=False, path_type=Path),
+              help="Output video (e.g. film.ko.mp4).")
+@click.option("--font", default="Arial", show_default=True,
+              help='Installed font; for Korean/Japanese/Chinese use a CJK font such as "Malgun Gothic" or "Noto Sans CJK KR".')
+@click.option("--font-size", default=None, type=click.IntRange(min=6), help="Dialogue font size (default: 5% of video height).")
+@click.option("--crf", default=18, show_default=True, type=click.IntRange(0, 51), help="x264 quality (lower = better).")
+@click.option("--preset", default="medium", show_default=True, type=click.Choice(list(X264_PRESETS)))
+def subtitle_burn(
+    video: Path, subs: Path, out_file: Path, font: str, font_size: int | None, crf: int, preset: str
+) -> None:
+    """Hard-burn SUBS (.srt or .ass) into VIDEO with FFmpeg/libass, copying the audio as is."""
+    try:
+        out = burn_subtitles(video, subs, out_file, font=font, font_size=font_size, crf=crf, preset=preset)
+    except (BurnError, FileNotFoundError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Burned subtitles: {out}")
