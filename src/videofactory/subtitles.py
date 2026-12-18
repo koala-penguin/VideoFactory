@@ -229,6 +229,96 @@ def auto_time(
     return cues
 
 
+_DIRECTIVE = re.compile(r"^@(?P<name>[a-z]+)(?:\((?P<arg>[^)]*)\))?(?:\s+(?P<rest>.*))?$")
+
+
+def _parse_clock(value: str, line_no: int) -> float:
+    """``12.5``, ``1:02.5`` or ``0:01:02.5`` -> seconds."""
+    parts = value.strip().split(":")
+    try:
+        if not 1 <= len(parts) <= 3 or any(p.strip() == "" for p in parts):
+            raise ValueError
+        nums = [float(p) for p in parts]
+    except ValueError:
+        raise SubtitleError(f"Line {line_no}: invalid time {value!r} (use 12.5, 1:02.5 or 0:01:02.5)") from None
+    if any(not math.isfinite(n) or n < 0 for n in nums) or any(n >= 60 for n in nums[1:]):
+        raise SubtitleError(f"Line {line_no}: invalid time {value!r}")
+    seconds = 0.0
+    for n in nums:
+        seconds = seconds * 60 + n
+    return round(seconds, 3)
+
+
+def parse_script(
+    text: str,
+    *,
+    start: float = 0.0,
+    title_duration: float = 3.0,
+    **timing: float,
+) -> list[Cue]:
+    """Turn a subtitle script into timed cues.
+
+    One subtitle per non-blank line, timed back to back by :func:`auto_time` (``timing`` takes its
+    keyword options). Lines starting with ``#`` are comments. Two directives control time:
+
+    - ``@at 12.5`` (or ``@at 1:02.5``) moves the next subtitle's start to that time, e.g. a scene
+      cut. It may not move backwards past the previous subtitle's end.
+    - ``@title Seoul, 2049`` shows a top-left location title from the current time for
+      ``title_duration`` seconds; ``@title(4) Seoul`` shows it for 4 seconds. Titles overlay the
+      dialogue and do not move the time cursor.
+    """
+    gap = float(timing.get("gap", 0.12))
+    if title_duration <= 0 or not math.isfinite(title_duration):
+        raise SubtitleError("title_duration must be a positive number")
+    cues: list[Cue] = []
+    cursor = float(start)
+    floor = 0.0  # earliest allowed @at: end of the last dialogue cue
+    pending: list[str] = []
+
+    def flush() -> None:
+        nonlocal cursor, floor
+        if not pending:
+            return
+        timed = auto_time(pending, start=cursor, **timing)  # type: ignore[arg-type]
+        cues.extend(timed)
+        pending.clear()
+        if timed:
+            floor = timed[-1].end
+            cursor = round(floor + gap, 3)
+
+    text = text.lstrip("\ufeff")
+    for line_no, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if not line.startswith("@"):
+            pending.append(line)
+            continue
+        match = _DIRECTIVE.match(line)
+        if not match or match.group("name") not in ("at", "title"):
+            raise SubtitleError(f"Line {line_no}: unknown directive {line.split()[0]!r} (use @at or @title)")
+        flush()
+        name, arg, rest = match.group("name"), match.group("arg"), (match.group("rest") or "").strip()
+        if name == "at":
+            if arg is not None or not rest:
+                raise SubtitleError(f"Line {line_no}: use '@at <time>', e.g. '@at 12.5'")
+            target = _parse_clock(rest, line_no)
+            if target < floor:
+                raise SubtitleError(
+                    f"Line {line_no}: @at {rest} is before the previous subtitle ends ({floor:.3f}s)"
+                )
+            cursor = target
+        else:
+            if not rest:
+                raise SubtitleError(f"Line {line_no}: @title needs text, e.g. '@title Seoul, 2049'")
+            duration = title_duration if arg is None else _parse_clock(arg, line_no)
+            if duration <= 0:
+                raise SubtitleError(f"Line {line_no}: title duration must be > 0")
+            cues.append(location_title(rest, cursor, duration))
+    flush()
+    return cues
+
+
 def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:
     """Shift all cues by ``offset`` seconds, clipping at 0 and dropping cues that end before 0."""
     shifted: list[Cue] = []

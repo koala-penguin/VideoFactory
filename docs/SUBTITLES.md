@@ -1,0 +1,74 @@
+# Multi-Language Subtitles (`vf subtitle`)
+
+VideoFactory's subtitle engine turns a plain-text script into timed `.srt` or `.ass` subtitles, converts and retimes existing files, and burns subtitles into a finished video with FFmpeg. It runs fully offline: no accounts, no credits, no GPU.
+
+## 1. Write a script
+
+One subtitle per line, in any language (UTF-8). Lines that start with `#` are comments.
+
+```text
+# film.txt
+@title Seoul, 2049
+안녕하세요, 여러분.
+오늘은 서울의 밤하늘을 함께 보러 갑니다.
+
+@at 0:12.5
+@title(4) 부산, 1999
+여기서부터는 두 번째 장면이에요.
+```
+
+| Directive | Meaning |
+| --- | --- |
+| `@at 12.5` / `@at 1:02.5` / `@at 0:01:02.5` | Start the next subtitle at this time, e.g. at a scene cut. It can't go back before the previous subtitle ends. |
+| `@title Seoul, 2049` | A location title, top-left, from the current time for `--title-duration` seconds (default 3). It overlays the dialogue and doesn't move the timing. |
+| `@title(4) Seoul` | The same, shown for 4 seconds. |
+
+## 2. Build subtitles
+
+```bash
+vf subtitle build film.txt --lang ko                    # -> film.ko.srt next to the script
+vf subtitle build film.txt --lang ko --format ass       # -> film.ko.ass (keeps location-title styling)
+vf subtitle build film.txt --out subs/film.en.srt --cps 17 --max-width 42 --max-lines 2
+```
+
+Each line is wrapped and shown for its reading time:
+
+- **Width-aware wrapping:** Korean, Japanese and Chinese characters count as two columns (`--max-width`, default 42). Two-line subtitles are balanced, Hangul words stay whole, Chinese and Japanese break between characters, and a line never starts with closing punctuation such as `。` or `,`.
+- **Reading speed:** `--cps` is columns per second (default 17), so wide CJK text automatically gets more time. Durations are clamped by `--min-duration` / `--max-duration` (1 to 7 seconds), with `--gap` (0.12 s) between subtitles. Text longer than `--max-lines` lines is split across several subtitles.
+
+> SRT has no styling, so location titles in an `.srt` file are plain subtitles. Use `--format ass` to keep them top-left.
+
+## 3. Convert and retime
+
+```bash
+vf subtitle convert film.ko.srt                          # -> film.ko.ass
+vf subtitle convert film.ko.ass --out film.ko.srt --shift -1.5   # 1.5 s earlier
+vf subtitle convert film.ko.srt --max-cps 17             # warn about subtitles that read too fast
+```
+
+ASS output takes `--width`/`--height` (the script's resolution, default 1920x1080) and `--font`. Font size and margins scale with the height.
+
+## 4. Burn into the video
+
+```bash
+vf subtitle burn final.mp4 film.ko.ass --out final.ko.mp4 --font "Malgun Gothic"
+```
+
+- The subtitles are re-laid-out for the video's own resolution, burned in with libx264 (`--crf 18`, `--preset medium`), and every audio stream is copied untouched, so native 48 kHz clip audio stays as it is.
+- `--font` must be installed. For Korean, Japanese or Chinese pick a CJK font: "Malgun Gothic" or "Yu Gothic" on Windows, "Apple SD Gothic Neo" or "Hiragino Sans" on macOS, "Noto Sans CJK KR/JP/SC" on Linux.
+- Needs an FFmpeg build with libass (the `ass` filter); `vf subtitle burn` says so clearly when it is missing. Paths with drive letters, spaces or quotes work as-is.
+
+## Python API
+
+Everything is available from `videofactory.subtitles` (pure Python) and `videofactory.subtitle_burn` (FFmpeg):
+
+```python
+from videofactory.subtitles import parse_script, write_subtitles
+from videofactory.subtitle_burn import burn_subtitles
+
+cues = parse_script(open("film.txt", encoding="utf-8").read(), cps=17)
+write_subtitles(cues, "film.ko.ass", width=1920, height=1080, font="Malgun Gothic")
+burn_subtitles("final.mp4", "film.ko.ass", "final.ko.mp4", font="Malgun Gothic")
+```
+
+Other helpers: `auto_time`, `wrap_text`, `text_width`, `location_title`, `shift_cues`, `validate_cues`, `parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`.

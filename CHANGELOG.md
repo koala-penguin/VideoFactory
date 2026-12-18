@@ -43,6 +43,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `--font` picks an installed font (for Korean, Japanese or Chinese, a CJK font such as "Malgun Gothic" or "Noto Sans CJK KR"); `--font-size` overrides the default 5% of video height. Location titles from ASS input stay top-left.
   - `vf subtitle build` reports a non-UTF-8 script as a clean error and `vf subtitle convert` rejects a non-finite `--shift`; `vf subtitle build` refuses to write over its own script (for example a script named `film.srt`) (review fixes).
   - 4 tests in `tests/test_subtitle_burn.py` render a tiny lavfi clip and check pixels where the dialogue and title should appear (skipped when FFmpeg has no libass).
+- **Subtitle script directives and docs** *(roadmap: `vf subtitle`, part 4, completes the item)*:
+  - `parse_script()` and `vf subtitle build` understand `@at 12.5` (start the next subtitle at a scene cut) and `@title Seoul, 2049` / `@title(4) Seoul` (top-left location titles that overlay the dialogue), with `--title-duration` and line-numbered errors.
+  - New guide [docs/SUBTITLES.md](docs/SUBTITLES.md), a README quickstart, and the roadmap box ticked.
+  - 14 more tests in `tests/test_subtitles.py` and `tests/test_subtitle_cli.py`.
 
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.

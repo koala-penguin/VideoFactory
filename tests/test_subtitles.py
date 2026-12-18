@@ -16,6 +16,7 @@ from videofactory.subtitles import (
     location_title,
     parse_ass,
     parse_ass_time,
+    parse_script,
     parse_srt,
     parse_srt_time,
     read_subtitles,
@@ -268,3 +269,61 @@ def test_write_and_read_files_by_suffix(tmp_path: Path) -> None:
     (tmp_path / "bad.txt").write_text("x", encoding="utf-8")
     with pytest.raises(SubtitleError):
         read_subtitles(tmp_path / "bad.txt")
+
+
+# --- Script directives -----------------------------------------------------------------------
+
+
+def test_parse_script_dialogue_titles_and_at_jumps() -> None:
+    script = (
+        "\ufeff# Scene 1\n"
+        "@title Seoul, 2049\n"
+        "Hello.\n"
+        "How are you?\n"
+        "\n"
+        "@at 0:10\n"
+        "@title(4.5) 부산, 1999\n"
+        "Second scene line.\n"
+    )
+    cues = parse_script(script, start=1.0)
+    titles = [c for c in cues if c.style == TITLE_STYLE]
+    dialogue = [c for c in cues if c.style != TITLE_STYLE]
+    assert [(t.text, t.start, t.end) for t in titles] == [("Seoul, 2049", 1.0, 4.0), ("부산, 1999", 10.0, 14.5)]
+    assert [d.text for d in dialogue] == ["Hello.", "How are you?", "Second scene line."]
+    assert dialogue[0].start == 1.0  # titles don't move the cursor
+    assert dialogue[1].start == pytest.approx(dialogue[0].end + 0.12)
+    assert dialogue[2].start == 10.0
+    assert validate_cues(cues) == []
+
+
+def test_parse_script_passes_timing_options_and_title_duration() -> None:
+    cues = parse_script("@title Here\nA line.\nB line.\n", title_duration=2.0, gap=0.5, min_duration=2.0)
+    assert cues[0].duration == 2.0
+    assert cues[2].start == pytest.approx(cues[1].end + 0.5)
+    assert cues[1].duration == 2.0
+
+
+@pytest.mark.parametrize(
+    ("script", "message"),
+    [
+        ("@foo bar\n", "unknown directive"),
+        ("@at\n", "@at <time>"),
+        ("@at(3) 4\n", "@at <time>"),
+        ("@at soon\n", "invalid time"),
+        ("@at 1:75\n", "invalid time"),
+        ("A long enough first line.\n@at 0.2\nB\n", "before the previous subtitle ends"),
+        ("@title\n", "needs text"),
+        ("@title(0) X\n", "> 0"),
+        ("@title(x) X\n", "invalid time"),
+    ],
+)
+def test_parse_script_rejects_bad_directives_with_line_numbers(script: str, message: str) -> None:
+    with pytest.raises(SubtitleError, match=message) as info:
+        parse_script(script)
+    assert "Line " in str(info.value)
+
+
+def test_parse_script_rejects_bad_title_duration_and_allows_empty() -> None:
+    with pytest.raises(SubtitleError):
+        parse_script("x\n", title_duration=0)
+    assert parse_script("# nothing here\n\n") == []

@@ -118,6 +118,24 @@ def test_build_rejects_non_utf8_script_and_convert_rejects_non_finite_shift(tmp_
         assert res.exit_code != 0 and "finite" in res.output
 
 
+def test_build_script_with_title_and_at_directives_to_ass(tmp_path: Path) -> None:
+    script = tmp_path / "film.txt"
+    script.write_text("@title(2) Seoul, 2049\nHello.\n@at 5\nLater line.\n", encoding="utf-8")
+    result = _invoke("build", str(script), "--format", "ass", "--lang", "en")
+    assert result.exit_code == 0, result.output
+    cues = read_subtitles(tmp_path / "film.en.ass")
+    assert sorted((c.style, c.text, c.start) for c in cues) == [
+        ("Default", "Hello.", 0.0), ("Default", "Later line.", 5.0), ("Title", "Seoul, 2049", 0.0)
+    ]
+
+
+def test_build_reports_bad_directive_with_file_and_line(tmp_path: Path) -> None:
+    script = tmp_path / "bad.txt"
+    script.write_text("ok\n@wait 3\n", encoding="utf-8")
+    result = CliRunner().invoke(main, ["subtitle", "build", str(script)])
+    assert result.exit_code != 0 and "Line 2" in result.output and "unknown directive" in result.output
+
+
 def test_build_refuses_to_overwrite_its_own_script(tmp_path: Path) -> None:
     script = tmp_path / "film.srt"
     original = "Hello there.\nSecond line.\n"
