@@ -47,6 +47,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `parse_script()` and `vf subtitle build` understand `@at 12.5` (start the next subtitle at a scene cut) and `@title Seoul, 2049` / `@title(4) Seoul` (top-left location titles that overlay the dialogue), with `--title-duration` and line-numbered errors.
   - New guide [docs/SUBTITLES.md](docs/SUBTITLES.md), a README quickstart, and the roadmap box ticked.
   - 14 more tests in `tests/test_subtitles.py` and `tests/test_subtitle_cli.py`.
+- **Provider Plugin SDK, entry-point discovery** *(roadmap: Provider Plugin SDK, part 1)*:
+  - Third-party packages can register providers in the `videofactory.providers` entry-point group (`src/videofactory/plugins.py`). The entry-point name is the backend name, and its factory is called with a `ProviderContext` (workspace root, account, `outputs/<backend>` work dir, profiles dir).
+  - Plugin providers are built on demand by the same provider factory as the built-ins and listed by `vf doctor`; `vf plugins` shows loaded and skipped plugins with the reason.
+  - Plugins can't replace built-in backends, names must be lowercase identifiers, duplicate names are dropped, import or construction errors and providers missing a protocol method or with a mismatched `name` fail as `PRE_SUBMIT` with `charged="no"` without affecting other backends, and `VF_DISABLE_PLUGINS=1` turns discovery off.
+  - 7 tests in `tests/test_plugins.py`.
 
 ### Changed & Fixed
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.

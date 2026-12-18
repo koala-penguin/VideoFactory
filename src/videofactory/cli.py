@@ -323,4 +323,31 @@ def mcp(ctx: click.Context) -> None:
     run_mcp(ctx.obj["workspace"])
 
 
+
+@main.command("plugins")
+def plugins_cmd() -> None:
+    """List third-party provider plugins (entry-point group `videofactory.providers`)."""
+    from rich.markup import escape
+
+    from .plugins import DISABLE_ENV, ENTRY_POINT_GROUP, discover_provider_plugins, plugins_disabled
+
+    out = Console()
+    if plugins_disabled():
+        out.print(f"Provider plugins are disabled ({DISABLE_ENV} is set).")
+        return
+    found = discover_provider_plugins()
+    if not found.plugins and not found.problems:
+        out.print(f"No provider plugins installed (entry-point group '{ENTRY_POINT_GROUP}').")
+        return
+    table = Table(title="VideoFactory Provider Plugins")
+    table.add_column("Backend")
+    table.add_column("Status")
+    table.add_column("Source")
+    for name, plugin in sorted(found.plugins.items()):
+        table.add_row(escape(name), "[green]loaded[/green]", escape(plugin.source))
+    for problem in found.problems:
+        table.add_row(escape(problem.name), f"[red]skipped[/red]: {escape(problem.error)}", escape(problem.source))
+    out.print(table)
+
+
 main.add_command(subtitle)
