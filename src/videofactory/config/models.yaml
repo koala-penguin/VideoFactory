@@ -1,6 +1,6 @@
 # Cloud-First & Local-First model and capability registry for VideoFactory.
 # Cost tiers:
-#   TIER_0_LOCAL_FREE           - Local GPU/CPU execution (ComfyUI, FFmpeg, Edge TTS)
+#   TIER_0_LOCAL_FREE           - Local GPU/CPU execution (ComfyUI, FFmpeg, Pillow)
 #   TIER_1_WEB_FREE_QUOTA       - Web subscription / free daily quota (Flow images, Gemini Web, ChatGPT Chat, NotebookLM)
 #   TIER_2_SUBSCRIPTION_CREDITS - Metered subscription credits (Google Flow video, Gemini Web video)
 
@@ -90,6 +90,20 @@ models:
     task_types: ["video.assemble"]
     cost_tier: TIER_0_LOCAL_FREE
     cost_class: free
+
+  local:ffmpeg-synth:
+    backend: local
+    task_types: ["video.synthetic"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "FFmpeg lavfi test-pattern clips with a 48kHz stereo sine tone (no-login offline demo)"
+
+  local:pillow-synth:
+    backend: local
+    task_types: ["image.synthetic"]
+    cost_tier: TIER_0_LOCAL_FREE
+    cost_class: free
+    notes: "Pillow text-free gradient cards (no-login offline demo)"
 
   # --- Tier 1: Cloud Web Quotas ---
   flow:nano2:
@@ -271,6 +285,10 @@ cloud_first_routing:
     default: ["comfyui:vibevoice", "comfyui:soulx-podcast"]
   video.assemble:
     default: ["local:ffmpeg-assemble"]
+  video.synthetic:
+    default: ["local:ffmpeg-synth"]
+  image.synthetic:
+    default: ["local:pillow-synth"]
   # Research & NotebookLM studio
   research.script:
     default: ["notebooklm:research"]
@@ -306,6 +324,10 @@ local_first_routing:
     default: ["comfyui:vibevoice", "comfyui:soulx-podcast"]
   video.assemble:
     default: ["local:ffmpeg-assemble"]
+  video.synthetic:
+    default: ["local:ffmpeg-synth"]
+  image.synthetic:
+    default: ["local:pillow-synth"]
   research.script:
     default: ["notebooklm:research"]
   audio.overview:

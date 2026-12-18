@@ -21,7 +21,12 @@ from .manifest import (
 )
 from .models import ModelRegistry, ModelSpec
 from .providers.base import ErrorClass, Provider, ProviderError, RemoteRef, StepSpec
-from .providers.local_media import assemble_video, verify_media
+from .providers.local_media import (
+    assemble_video,
+    generate_synthetic_image,
+    generate_synthetic_video,
+    verify_media,
+)
 from .state import INFLIGHT_STATES, AssetStore, StateStore, StepState, compute_step_id
 
 
@@ -428,7 +433,7 @@ class Orchestrator:
                     else 0.0
                 )
 
-                # Local built-in steps (Edge TTS / FFmpeg assemble)
+                # Local built-in steps (FFmpeg assemble / synthetic offline media)
                 if spec.backend == "local":
                     self.state_store.upsert_step(
                         step_id=sid,
@@ -844,6 +849,32 @@ class Orchestrator:
                 width=int(step.params.get("width", 1920)),
                 height=int(step.params.get("height", 1080)),
                 fps=int(step.params.get("fps", 30)),
+            )
+            return [out]
+        if step.step_type == "video.synthetic":
+            out = out_dir / f"{step.step_id}_{step.name}.mp4"
+            p = step.params
+            generate_synthetic_video(
+                out,
+                pattern=str(p.get("pattern", "testsrc2")),
+                duration=p.get("duration", 3.0),
+                width=p.get("width", 1280),
+                height=p.get("height", 720),
+                fps=p.get("fps", 30),
+                tone_hz=p.get("tone_hz", 440.0),
+                color=str(p.get("color", "black")),
+            )
+            return [out]
+        if step.step_type == "image.synthetic":
+            out = out_dir / f"{step.step_id}_{step.name}.png"
+            p = step.params
+            generate_synthetic_image(
+                out,
+                width=p.get("width", 1280),
+                height=p.get("height", 720),
+                color_a=str(p.get("color_a", "#1B2A4A")),
+                color_b=str(p.get("color_b", "#F2A65A")),
+                direction=str(p.get("direction", "horizontal")),
             )
             return [out]
         raise ProviderError(
