@@ -14,7 +14,7 @@ from .subtitles import (
     DEFAULT_MAX_WIDTH,
     Cue,
     SubtitleError,
-    auto_time,
+    parse_script,
     read_subtitles,
     shift_cues,
     validate_cues,
@@ -90,6 +90,8 @@ def subtitle() -> None:
 @click.option("--min-duration", default=1.0, show_default=True, type=float)
 @click.option("--max-duration", default=7.0, show_default=True, type=float)
 @click.option("--gap", default=0.12, show_default=True, type=click.FloatRange(min=0))
+@click.option("--title-duration", default=3.0, show_default=True, type=click.FloatRange(min=0, min_open=True),
+              help="Seconds an @title location title stays on screen.")
 @click.option("--max-width", default=DEFAULT_MAX_WIDTH, show_default=True, type=click.IntRange(min=2), help="Columns per line.")
 @click.option("--max-lines", default=DEFAULT_MAX_LINES, show_default=True, type=click.IntRange(min=1), help="Lines per cue.")
 @_with_ass_options
@@ -103,30 +105,35 @@ def subtitle_build(
     min_duration: float,
     max_duration: float,
     gap: float,
+    title_duration: float,
     max_width: int,
     max_lines: int,
     width: int,
     height: int,
     font: str,
 ) -> None:
-    """Time a plain-text SCRIPT (one subtitle per line, # for comments) by reading speed."""
+    """Time a plain-text SCRIPT by reading speed.
+
+    One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
+    '@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title (ASS output).
+    """
     fmt = _format_of(out_file, fmt, "srt")
     out = out_file or default_output_path(script, fmt, lang)
     if out.suffix.lower() != f".{fmt}":
         raise click.BadParameter(f"output {out.name} does not end in .{fmt}", param_hint="--out")
     try:
-        lines = read_script_lines(script)
+        text = script.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as exc:
         raise click.ClickException(f"{script}: not UTF-8 text ({exc.reason})") from exc
-    if not lines:
-        raise click.ClickException(f"No subtitle lines in {script}")
     try:
-        cues = auto_time(
-            lines, start=start, cps=cps, min_duration=min_duration, max_duration=max_duration,
-            gap=gap, max_width=max_width, max_lines=max_lines,
+        cues = parse_script(
+            text, start=start, title_duration=title_duration, cps=cps, min_duration=min_duration,
+            max_duration=max_duration, gap=gap, max_width=max_width, max_lines=max_lines,
         )
     except SubtitleError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(f"{script}: {exc}") from exc
+    if not cues:
+        raise click.ClickException(f"No subtitle lines in {script}")
     _write(cues, out, fmt, width, height, font, max_cps=None)
 
 

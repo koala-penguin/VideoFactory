@@ -173,6 +173,15 @@ vf --workspace ./local/hello run examples/hello_offline.yaml   # ~5s; re-runs ar
 
 It exercises the planner, the SQLite ledger, the SHA-256 asset cache and FFmpeg assembly, and never opens a browser, calls a cloud provider or needs a GPU. The built-in `image.synthetic` (`local:pillow-synth`) and `video.synthetic` (`local:ffmpeg-synth`) steps also make handy placeholders while you block out a real project.
 
+### Add Subtitles in Any Language (Offline)
+
+```bash
+vf subtitle build film.txt --lang ko --format ass          # script -> timed film.ko.ass
+vf subtitle burn final.mp4 film.ko.ass --out final.ko.mp4 --font "Malgun Gothic"
+```
+
+Width-aware wrapping and reading-speed timing for Korean, Japanese, Chinese and Latin scripts, `@title` location titles, SRT/ASS conversion and FFmpeg hard-burn that keeps the native audio. See [docs/SUBTITLES.md](docs/SUBTITLES.md).
+
 ### Render a Video (Requires 1+ Configured Backend)
 
 ```bash
@@ -244,7 +253,7 @@ Then register models in [`src/videofactory/config/models.yaml`](src/videofactory
 - [ ] **Official Free-Tier & Web Video Providers `help wanted`**: Kling AI, Hailuo / MiniMax, Pika, Runway, Luma Dream Machine, PixVerse, Vidu, Wan 2.2 / 2.6, HunyuanVideo / SkyReels, Fal/Replicate open-weight adapters
 - [x] **No-Login Offline Demo (`examples/hello_offline.yaml`)**: Shipped end-to-end FFmpeg + synthetic media run (`image.synthetic` / `video.synthetic` local steps) with zero browser logins, covered by CI
 - [x] **ComfyUI Open-Weight Workflow Pack (MiniMax-H3 & LTX-2.5)**: Shipped 5 non-API GUI workflows under [`workflows/`](workflows/) + `comfyui-videofactory-flow` custom node *(Wan 2.2 / HunyuanVideo & auto VRAM tiering still `help wanted`)*
-- [ ] **Multi-Language Subtitle Engine (`vf subtitle`) `help wanted`**: Built-in `.srt`/`.ass` timing, location titles, and FFmpeg hard-burn CLI
+- [x] **Multi-Language Subtitle Engine (`vf subtitle`)**: Shipped `vf subtitle build` / `convert` / `burn` with CJK-aware `.srt`/`.ass` timing, `@title` location titles, and FFmpeg/libass hard-burn; see [docs/SUBTITLES.md](docs/SUBTITLES.md)
 - [ ] **Provider Plugin SDK `help wanted`**: Entry-point plugin discovery (`videofactory.providers`) + PyPI distribution (`pipx install videofactory`)
 
 ---
