@@ -48,6 +48,16 @@ vf subtitle convert film.ko.srt --max-cps 17             # warn about subtitles 
 
 ASS output takes `--width`/`--height` (the script's resolution, default 1920x1080) and `--font`. Font size and margins scale with the height.
 
+Check finished files before delivery or in CI. `vf subtitle check` lists overlapping cues, cues
+read faster than 20 columns per second, lines wider than 42 columns (Korean, Japanese and Chinese
+characters count as 2), cues with more than 2 lines, and cues shown for under 0.7 s. It exits with
+status 1 when any file has a problem; pass `0` to any limit to turn that check off.
+
+```bash
+vf subtitle check film.ko.srt film.en.srt
+vf subtitle check film.ko.srt --max-cps 17 --min-duration 0   # stricter speed, no flash check
+```
+
 ## 4. Burn into the video
 
 ```bash

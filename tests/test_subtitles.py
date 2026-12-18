@@ -357,3 +357,18 @@ def test_srt_an7_tag_edge_cases() -> None:
     ]
     with pytest.raises(SubtitleError, match="Line 1"):
         parse_srt("1\n00:00:01,000 --> 00:00:02,000\n{\\an7}\n")
+
+
+def test_validate_cues_optional_layout_checks() -> None:
+    cues = [
+        Cue(0.0, 2.0, "짧은 줄"),
+        Cue(2.5, 3.0, "가" * 22),  # 44 columns, 0.5 s
+        Cue(3.5, 6.0, "one\ntwo\nthree"),
+    ]
+    assert validate_cues(cues) == []
+    problems = validate_cues(cues, max_width=42, max_lines=2, min_duration=0.7)
+    assert problems == [
+        "Cue 2 has a line 44 columns wide (limit 42)",
+        "Cue 2 is shown for 0.50s (minimum 0.7s)",
+        "Cue 3 has 3 lines (limit 2)",
+    ]

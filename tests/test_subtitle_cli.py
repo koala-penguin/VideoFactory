@@ -144,3 +144,34 @@ def test_build_refuses_to_overwrite_its_own_script(tmp_path: Path) -> None:
     assert result.exit_code != 0
     assert "overwrite" in result.output
     assert script.read_text(encoding="utf-8") == original
+
+
+def test_subtitle_check_passes_clean_files_and_fails_bad_ones(tmp_path: Path) -> None:
+    good = tmp_path / "good.ko.srt"
+    good.write_text("1\n00:00:01,000 --> 00:00:03,000\n안녕하세요.\n", encoding="utf-8")
+    bad = tmp_path / "bad.srt"
+    bad.write_text(
+        "1\n00:00:01,000 --> 00:00:03,000\nfirst\n\n"
+        "2\n00:00:02,500 --> 00:00:02,900\nA line that is far too long to read in a flash, honestly.\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+    ok = runner.invoke(main, ["subtitle", "check", str(good)])
+    assert ok.exit_code == 0, ok.output
+    assert "OK (1 cues)" in ok.output
+
+    result = runner.invoke(main, ["subtitle", "check", str(good), str(bad)])
+    assert result.exit_code == 1
+    out = result.output
+    assert "Cue 2 starts at 2.500s before cue 1 ends" in out
+    assert "columns/s" in out and "columns wide" in out and "shown for 0.40s" in out
+
+    relaxed = runner.invoke(
+        main, ["subtitle", "check", str(bad), "--max-cps", "0", "--max-width", "0", "--min-duration", "0"]
+    )
+    assert relaxed.exit_code == 1 and "columns" not in relaxed.output  # the overlap still fails
+
+    broken = tmp_path / "broken.srt"
+    broken.write_text("not a subtitle\n", encoding="utf-8")
+    err = runner.invoke(main, ["subtitle", "check", str(broken)])
+    assert err.exit_code == 1 and "error:" in err.output

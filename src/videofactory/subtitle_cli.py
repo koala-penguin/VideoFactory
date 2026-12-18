@@ -175,6 +175,50 @@ def subtitle_convert(
     _write(cues, out_file, fmt, width, height, font, max_cps=max_cps)
 
 
+@subtitle.command("check")
+@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--max-cps", default=20.0, show_default=True, type=click.FloatRange(min=0),
+              help="Reading speed limit in columns/s (CJK characters count 2); 0 turns it off.")
+@click.option("--max-width", default=DEFAULT_MAX_WIDTH, show_default=True, type=click.IntRange(min=0),
+              help="Widest allowed line in columns; 0 turns it off.")
+@click.option("--max-lines", default=DEFAULT_MAX_LINES, show_default=True, type=click.IntRange(min=0),
+              help="Most lines per cue; 0 turns it off.")
+@click.option("--min-duration", default=0.7, show_default=True, type=click.FloatRange(min=0),
+              help="Shortest time on screen in seconds; 0 turns it off.")
+def subtitle_check(
+    files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float
+) -> None:
+    """Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
+
+    Exits with status 1 when any file has a problem, so it can guard a CI job.
+    """
+    failed = 0
+    for path in files:
+        try:
+            cues = read_subtitles(path)
+        except (SubtitleError, UnicodeDecodeError) as exc:
+            click.echo(f"{path}: error: {exc}", err=True)
+            failed += 1
+            continue
+        problems = validate_cues(
+            cues,
+            max_cps=max_cps or None,
+            max_width=max_width or None,
+            max_lines=max_lines or None,
+            min_duration=min_duration or None,
+        )
+        if not cues:
+            problems.append("no cues")
+        for problem in problems:
+            click.echo(f"{path}: {problem}")
+        if problems:
+            failed += 1
+        else:
+            click.echo(f"{path}: OK ({len(cues)} cues)")
+    if failed:
+        raise SystemExit(1)
+
+
 @subtitle.command("burn")
 @click.argument("video", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.argument("subs", type=click.Path(exists=True, dir_okay=False, path_type=Path))

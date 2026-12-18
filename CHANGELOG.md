@@ -88,6 +88,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   SRT to ASS conversion, `vf subtitle burn` from an `.srt` and the `video.subtitle` sidecar keep
   titles top-left. Other `{\anN}` tags stay plain text. 2 tests.
 
+- **`vf subtitle check`**: lints `.srt`/`.ass` files for overlapping cues, reading speed, line
+  width (CJK-aware), line count and cues shown too briefly, and exits with status 1 on any problem
+  so it can guard a CI job; each limit can be changed or turned off with `0`. `validate_cues()`
+  gains the matching `max_width`, `max_lines` and `min_duration` options. 2 tests.
+
 ### Changed & Fixed
 - **Review follow-ups from the 2026-12-19 sprint PR**: `build_orchestrator` now runs plugin discovery once and hands the filtered result to the provider factory, so a plugin dropped for clashing models can't be built for any account; the `video.subtitle` step checks `font_size` and `crf` before FFmpeg runs, so a non-integer YAML value fails as `PRE_SUBMIT` instead of a raw `ValueError`. 5 tests.
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.
