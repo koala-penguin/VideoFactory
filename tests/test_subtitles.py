@@ -15,6 +15,7 @@ from videofactory.subtitles import (
     format_srt_time,
     location_title,
     parse_ass,
+    parse_ass_time,
     parse_srt,
     parse_srt_time,
     read_subtitles,
@@ -40,6 +41,9 @@ def test_cue_rejects_bad_timing_and_empty_text() -> None:
         Cue(start=0.0, end=1.0, text="   ")
     with pytest.raises(SubtitleError):
         Cue(start=0.0, end=1.0, text="x", style="Bad,Style")
+    for bad_end in (float("inf"), float("nan")):
+        with pytest.raises(SubtitleError, match="finite"):
+            Cue(start=0.0, end=bad_end, text="x")
 
 
 def test_location_title_uses_title_style() -> None:
@@ -139,6 +143,8 @@ def test_shift_cues_clips_and_drops() -> None:
     assert [c.text for c in shifted] == ["clipped", "moved"]
     assert (shifted[0].start, shifted[0].end) == (0.0, 1.5)
     assert (shifted[1].start, shifted[1].end) == (2.5, 3.5)
+    # A cue that would end within half a millisecond of 0 is dropped, not turned into a 0-length cue.
+    assert shift_cues([Cue(1.0, 2.0, "edge")], -1.9997) == []
 
 
 def test_validate_cues_reports_overlap_and_fast_reading() -> None:
@@ -189,9 +195,13 @@ def test_parse_srt_reports_line_numbers() -> None:
 # --- ASS -------------------------------------------------------------------------------------
 
 
-def test_ass_time_format() -> None:
+def test_ass_time_format_and_parse_bounds() -> None:
     assert format_ass_time(3723.456) == "1:02:03.46"
     assert format_ass_time(0) == "0:00:00.00"
+    assert parse_ass_time("1:02:03.46") == pytest.approx(3723.46)
+    for bad in ("0:60:00.00", "0:00:75.00", "x:00:00.00"):
+        with pytest.raises(SubtitleError):
+            parse_ass_time(bad)
 
 
 def test_to_ass_has_scaled_styles_and_title_layer() -> None:

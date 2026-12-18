@@ -11,6 +11,7 @@ SRT (which has no styling) writes them as plain cues.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
@@ -40,6 +41,8 @@ class Cue:
     style: str = DEFAULT_STYLE
 
     def __post_init__(self) -> None:
+        if not (math.isfinite(self.start) and math.isfinite(self.end)):
+            raise SubtitleError(f"Cue times must be finite numbers (got {self.start}, {self.end})")
         if self.start < 0:
             raise SubtitleError(f"Cue start must be >= 0 (got {self.start})")
         if self.end <= self.start:
@@ -230,10 +233,11 @@ def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:
     """Shift all cues by ``offset`` seconds, clipping at 0 and dropping cues that end before 0."""
     shifted: list[Cue] = []
     for cue in cues:
-        end = cue.end + offset
-        if end <= 0:
-            continue
-        shifted.append(replace(cue, start=max(0.0, round(cue.start + offset, 3)), end=round(end, 3)))
+        start = max(0.0, round(cue.start + offset, 3))
+        end = round(cue.end + offset, 3)
+        if end <= start:
+            continue  # ends at or before 0 once rounded to milliseconds
+        shifted.append(replace(cue, start=start, end=end))
     return shifted
 
 
@@ -351,6 +355,8 @@ def parse_ass_time(value: str) -> float:
     if not match:
         raise SubtitleError(f"Invalid ASS timestamp: {value!r}")
     h, m, s, frac = match.groups()
+    if int(m) > 59 or int(s) > 59:
+        raise SubtitleError(f"Invalid ASS timestamp: {value!r}")
     return round(int(h) * 3600 + int(m) * 60 + int(s) + int((frac or "0").ljust(3, "0")[:3]) / 1000, 3)
 
 
