@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **`vf subtitle fix` on folders**: `fix FOLDER --in-place` fixes every `.srt`/`.vtt` under a folder (each with its own `.bak`, `.ass` skipped), and `fix FOLDER --out-dir DIR` writes fixed copies keeping names and subfolders; changes are prefixed with the file they belong to. 1 test.
 - **Folder conversion and translation checks**: `vf subtitle convert FOLDER --to vtt [--out-dir DIR]` converts every subtitle file under a folder (keeping subfolders, skipping files already in that format), and `--to` also names the format for a single file; `vf subtitle check SHEET --column translation` checks whether a translation reads in the original timing. 2 tests.
 - **`vf subtitle stats` for folders, README refresh**: `stats` takes folders like `check` and adds a total line (a `total` entry in JSON) for more than one file; the README's subtitle section now shows `check`, `mux`, sheets and the offline example. 1 test.
 - **`vf subtitle fix --in-place` and folder checks**: `fix --in-place` overwrites an `.srt`/`.vtt` and keeps `<file>.bak` (writes nothing when no cue changes; `.ass` is refused so its own styles survive); `vf subtitle check FOLDER` checks every `.srt`/`.ass`/`.vtt` under it; `docs/SUBTITLES.md` has a ready-to-copy GitHub Actions workflow that annotates pull requests. 2 tests.

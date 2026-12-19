@@ -429,7 +429,8 @@ Fix overlapping, flashing and too-fast cues in SOURCE without moving any start t
 
 A cue that runs into the next one is trimmed to end --gap seconds before it; a cue that is too
 short or too fast to read is held longer where the next cue leaves room. Prints each change,
-then whatever `vf subtitle check` would still report.
+then whatever `vf subtitle check` would still report. SOURCE may be a folder, with --in-place
+(its .srt and .vtt files) or --out-dir.
 
 ```text
 vf subtitle fix [OPTIONS] SOURCE
@@ -440,6 +441,7 @@ vf subtitle fix [OPTIONS] SOURCE
 | `SOURCE` |  |
 | `--out FILE` | Output file (default: SOURCE with .fixed before the extension). |
 | `--in-place` | Overwrite an .srt or .vtt SOURCE, keeping the original as SOURCE.bak (nothing is written if no cue changes). |
+| `--out-dir DIRECTORY` | For a folder SOURCE: write fixed copies here, keeping names and subfolders. |
 | `--gap FLOAT RANGE` | Seconds left between a trimmed cue and the next one.  [default: 0.12; x>=0] |
 | `--min-duration FLOAT RANGE` | Hold cues at least this long where there's room; 0 turns it off.  [default: 0.7; x>=0] |
 | `--max-cps FLOAT RANGE` | Hold fast cues long enough to read at this speed where there's room; 0 turns it off.  [default: 20.0; x>=0] |

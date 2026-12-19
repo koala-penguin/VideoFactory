@@ -434,11 +434,13 @@ def _read_or_fail(source: Path) -> list[Cue]:
 
 
 @subtitle.command("fix")
-@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("source", type=click.Path(exists=True, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
               help="Output file (default: SOURCE with .fixed before the extension).")
 @click.option("--in-place", is_flag=True,
               help="Overwrite an .srt or .vtt SOURCE, keeping the original as SOURCE.bak (nothing is written if no cue changes).")
+@click.option("--out-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="For a folder SOURCE: write fixed copies here, keeping names and subfolders.")
 @click.option("--gap", default=0.12, show_default=True, type=click.FloatRange(min=0),
               help="Seconds left between a trimmed cue and the next one.")
 @click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
@@ -447,36 +449,65 @@ def _read_or_fail(source: Path) -> list[Cue]:
               help="Hold fast cues long enough to read at this speed where there's room; 0 turns it off.")
 @_with_ass_options
 def subtitle_fix_cmd(
-    source: Path, out_file: Path | None, in_place: bool, gap: float, min_duration: float, max_cps: float,
-    width: int, height: int, font: str,
+    source: Path, out_file: Path | None, in_place: bool, out_dir: Path | None, gap: float, min_duration: float,
+    max_cps: float, width: int, height: int, font: str,
 ) -> None:
     """Fix overlapping, flashing and too-fast cues in SOURCE without moving any start time.
 
     A cue that runs into the next one is trimmed to end --gap seconds before it; a cue that is too
     short or too fast to read is held longer where the next cue leaves room. Prints each change,
-    then whatever `vf subtitle check` would still report.
+    then whatever `vf subtitle check` would still report. SOURCE may be a folder, with --in-place
+    (its .srt and .vtt files) or --out-dir.
     """
+    limits = {"gap": gap, "min_duration": min_duration, "max_cps": max_cps}
+    ass = {"width": width, "height": height, "font": font}
+    if source.is_dir():
+        if out_file is not None:
+            raise click.BadParameter("use --out-dir or --in-place for a folder", param_hint="--out")
+        if in_place == (out_dir is not None):
+            raise click.BadParameter("give either --in-place or --out-dir for a folder", param_hint="--in-place")
+        if out_dir is not None and out_dir.resolve() == source.resolve():
+            raise click.BadParameter("--out-dir is the source folder; use --in-place", param_hint="--out-dir")
+        for path in _expand_folders((source,)):
+            if in_place and path.suffix.lower() not in (".srt", ".vtt"):
+                click.echo(f"{path}: skipped; only .srt and .vtt files are fixed in place")
+                continue
+            target = path if out_dir is None else out_dir / path.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _fix_file(path, target, in_place, limits, ass, label=f"{path}: ")
+        return
+    if out_dir is not None:
+        raise click.BadParameter("--out-dir is for a folder SOURCE; use --out", param_hint="--out-dir")
     if in_place:
         if out_file is not None:
             raise click.BadParameter("use either --in-place or --out", param_hint="--in-place")
         if source.suffix.lower() not in (".srt", ".vtt"):
             # Re-writing ASS would replace its own styles and resolution; a sheet has no timing to fix.
             raise click.BadParameter("only .srt and .vtt files can be fixed in place; pass --out", param_hint="--in-place")
-        out, fmt = source, source.suffix.lower()[1:]
+        out = source
     else:
         if out_file is not None and out_file.suffix.lower() in SHEET_SUFFIXES:
             raise click.BadParameter("write .srt, .ass or .vtt; use `vf subtitle sheet` for a sheet", param_hint="--out")
         if out_file is not None and out_file.resolve() == source.resolve():
             raise click.BadParameter("output is the same file as the input; use --in-place", param_hint="--out")
         default = source.with_suffix(".srt") if source.suffix.lower() in SHEET_SUFFIXES else source
-        out, fmt = _derived_output(default, out_file, "fixed")
+        out, _fmt = _derived_output(default, out_file, "fixed")
+    _fix_file(source, out, in_place, limits, ass, label="")
+
+
+def _fix_file(
+    source: Path, out: Path, in_place: bool, limits: dict[str, float], ass: dict[str, Any], *, label: str
+) -> None:
+    """Fix one file for `vf subtitle fix` and report the changes; ``label`` prefixes each line."""
+    fmt = out.suffix.lower()[1:]
+    min_duration, max_cps = limits["min_duration"], limits["max_cps"]
     try:
         original = _read_or_fail(source)
-        fixed, notes = fix_cues(original, gap=gap, min_duration=min_duration or None, max_cps=max_cps or None)
+        fixed, notes = fix_cues(original, gap=limits["gap"], min_duration=min_duration or None, max_cps=max_cps or None)
     except SubtitleError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(f"{label}{exc}") from exc
     for note in notes:
-        click.echo(note)
+        click.echo(f"{label}{note}")
     if in_place:
         if fixed == original:
             click.echo(f"Nothing to fix; left {source} as it was")
@@ -485,13 +516,13 @@ def subtitle_fix_cmd(
         shutil.copy2(source, backup)
         click.echo(f"Kept the original as {backup}")
     try:
-        write_subtitles(fixed, out, **_ass_options(fmt, width, height, font))
+        write_subtitles(fixed, out, **_ass_options(fmt, ass["width"], ass["height"], ass["font"]))
     except SubtitleError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(f"{label}{exc}") from exc
     left = lint_cues(fixed, min_duration=min_duration, max_cps=max_cps)
     click.echo(f"Wrote {len(fixed)} cues with {len(notes)} change(s): {out}")
     for problem in left:
-        click.echo(f"still: {problem}", err=True)
+        click.echo(f"{label}still: {problem}", err=True)
 
 
 @subtitle.command("sync")

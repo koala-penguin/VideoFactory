@@ -107,7 +107,9 @@ vf subtitle check film.ko.srt --max-cps 17 --min-duration 0   # stricter speed, 
 that flashes by or reads too fast is held longer where the next cue leaves room. It prints each
 change and anything `check` would still report, such as a line that is simply too long. For an
 `.srt` or `.vtt`, `--in-place` overwrites the file and keeps the original as `film.ko.srt.bak`
-(nothing is written when no cue changes).
+(nothing is written when no cue changes). A folder works too: `vf subtitle fix subs --in-place`
+fixes every `.srt`/`.vtt` under it, and `vf subtitle fix subs --out-dir fixed` writes fixed copies
+of every file, keeping names and subfolders (an `.ass` copy is rewritten with VideoFactory's styles).
 
 In CI, `--format github` turns each problem into an annotation on the pull request, and
 `--format json` prints one report (file, cue number, start time, line and message) for other

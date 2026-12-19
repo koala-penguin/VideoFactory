@@ -283,3 +283,36 @@ def test_check_a_translation_column(tmp_path: Path) -> None:
     assert result.exit_code == 1 and "Cue 1 reads at" in result.output
     missing = runner.invoke(main, ["subtitle", "check", str(sheet), "--column", "french"])
     assert missing.exit_code == 1 and "needs a 'french' column" in missing.output
+
+
+def test_fix_a_folder_in_place_or_into_another_folder(tmp_path: Path) -> None:
+    subs = tmp_path / "subs"
+    (subs / "ep2").mkdir(parents=True)
+    (subs / "ep1.srt").write_text(SRT, encoding="utf-8")
+    clean = "1\n00:00:00,000 --> 00:00:02,000\nHello.\n"
+    (subs / "ep2" / "ep2.srt").write_text(clean, encoding="utf-8")
+    write_subtitles(read_subtitles(subs / "ep1.srt"), subs / "styled.ass")
+    runner = CliRunner()
+
+    out = runner.invoke(main, ["subtitle", "fix", str(subs), "--out-dir", str(tmp_path / "fixed")])
+    assert out.exit_code == 0, out.output
+    assert f"{subs / 'ep1.srt'}: Cue 1: ends at 1.880s" in out.output
+    assert [c.end for c in read_subtitles(tmp_path / "fixed" / "ep1.srt")] == [1.88, 2.7]
+    assert (tmp_path / "fixed" / "ep2" / "ep2.srt").is_file() and (tmp_path / "fixed" / "styled.ass").is_file()
+    assert (subs / "ep1.srt").read_text(encoding="utf-8") == SRT
+
+    here = runner.invoke(main, ["subtitle", "fix", str(subs), "--in-place"])
+    assert here.exit_code == 0, here.output
+    assert f"{subs / 'styled.ass'}: skipped" in here.output
+    assert (subs / "ep1.srt.bak").read_text(encoding="utf-8") == SRT
+    assert not (subs / "ep2" / "ep2.srt.bak").exists()  # nothing to fix there
+
+    for args, message in (
+        ([str(subs)], "give either --in-place or --out-dir"),
+        ([str(subs), "--in-place", "--out-dir", str(tmp_path / "o")], "give either --in-place or --out-dir"),
+        ([str(subs), "--out-dir", str(subs)], "use --in-place"),
+        ([str(subs), "--out", str(tmp_path / "x.srt")], "use --out-dir or --in-place"),
+        ([str(subs / "ep1.srt"), "--out-dir", str(tmp_path / "o")], "--out-dir is for a folder"),
+    ):
+        bad = runner.invoke(main, ["subtitle", "fix", *args])
+        assert bad.exit_code != 0 and message in bad.output, bad.output
