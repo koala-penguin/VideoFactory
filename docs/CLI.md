@@ -388,6 +388,22 @@ vf subtitle convert [OPTIONS] SOURCE
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
 | `--help` | Show this message and exit. |
 
+## `vf subtitle extract`
+
+Pull a subtitle track out of VIDEO (MKV/MP4) into a subtitle file.
+
+```text
+vf subtitle extract [OPTIONS] VIDEO
+```
+
+| Option | Description |
+| --- | --- |
+| `VIDEO` |  |
+| `--track INTEGER RANGE` | Subtitle track number (0 = first).  [default: 0; x>=0] |
+| `--out FILE` | Subtitle file to write (.srt, .ass or .vtt). Default: VIDEO's name with the track language and .srt. |
+| `--list` | Only list the subtitle tracks. |
+| `--help` | Show this message and exit. |
+
 ## `vf subtitle merge`
 
 Make one dual-language file: PRIMARY at the bottom, SECONDARY at the top.
@@ -407,6 +423,25 @@ vf subtitle merge [OPTIONS] PRIMARY SECONDARY
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle mux`
+
+Add SUBS as selectable subtitle tracks (soft subtitles) without re-encoding VIDEO.
+
+The first file becomes the default track. MP4 text tracks can't show two subtitles at once,
+so location titles that overlap dialogue are cut short there; use .mkv to keep them.
+
+```text
+vf subtitle mux [OPTIONS] VIDEO SUBS...
+```
+
+| Option | Description |
+| --- | --- |
+| `VIDEO` |  |
+| `SUBS...` |  |
+| `--lang TEXT` | Language of each SUBS file in order (ko, en, jpn...). Default: from names like film.ko.srt. |
+| `--out FILE` | Output video (.mkv keeps styling; .mp4/.mov store plain text). Default: VIDEO's name with .subs.mkv. |
 | `--help` | Show this message and exit. |
 
 ## `vf subtitle preview`

@@ -140,6 +140,20 @@ font options as `burn`.
 A `video.subtitle` step can burn two languages at once: add `inputs.subtitles_top` or
 `params.script_top` for the second language, shown top-centre.
 
+### Soft subtitles (selectable tracks)
+
+```bash
+vf subtitle mux film.mp4 film.ko.srt film.en.vtt            # -> film.subs.mkv, languages from the names
+vf subtitle mux film.mp4 a.srt b.srt --lang ko --lang en --out film.subs.mp4
+vf subtitle extract film.subs.mkv --list                     # 0: kor (subrip), 1: eng (subrip)
+vf subtitle extract film.subs.mkv --track 1 --out film.en.srt
+```
+
+`mux` adds tracks without re-encoding (video and audio are copied) and makes the first one the
+default. MKV keeps ASS styling; MP4 text tracks are plain and can't show two subtitles at once,
+so a location title that overlaps dialogue is cut short there. Containers can add a few
+milliseconds of offset to extracted times.
+
 ## Python API
 
 Everything is available from `videofactory.subtitles` (pure Python) and `videofactory.subtitle_burn` (FFmpeg):

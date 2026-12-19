@@ -8,7 +8,15 @@ from pathlib import Path
 
 import click
 
-from .subtitle_burn import X264_PRESETS, BurnError, burn_subtitles, preview_frame
+from .subtitle_burn import (
+    X264_PRESETS,
+    BurnError,
+    burn_subtitles,
+    extract_subtitles,
+    mux_subtitles,
+    preview_frame,
+    subtitle_tracks,
+)
 from .subtitles import (
     DEFAULT_CPS,
     DEFAULT_MAX_LINES,
@@ -411,3 +419,58 @@ def subtitle_preview(
     except BurnError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"Wrote preview at {seconds:.3f}s: {out}")
+
+
+@subtitle.command("mux")
+@click.argument("video", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("subs", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--lang", "langs", multiple=True, help="Language of each SUBS file in order (ko, en, jpn...). Default: from names like film.ko.srt.")
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output video (.mkv keeps styling; .mp4/.mov store plain text). Default: VIDEO's name with .subs.mkv.")
+def subtitle_mux(video: Path, subs: tuple[Path, ...], langs: tuple[str, ...], out_file: Path | None) -> None:
+    """Add SUBS as selectable subtitle tracks (soft subtitles) without re-encoding VIDEO.
+
+    The first file becomes the default track. MP4 text tracks can't show two subtitles at once,
+    so location titles that overlap dialogue are cut short there; use .mkv to keep them.
+    """
+    if langs and len(langs) != len(subs):
+        raise click.BadParameter(f"give one --lang per subtitle file ({len(subs)})", param_hint="--lang")
+    if not langs:
+        guessed = []
+        for sub in subs:
+            parts = sub.name.split(".")
+            if len(parts) < 3:
+                raise click.BadParameter(f"can't tell the language of {sub.name}; pass --lang", param_hint="--lang")
+            guessed.append(parts[-2])
+        langs = tuple(guessed)
+    out = out_file or video.with_name(f"{video.stem}.subs.mkv")
+    try:
+        mux_subtitles(video, list(zip(subs, langs)), out)
+    except BurnError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Added {len(subs)} subtitle track(s): {out}")
+
+
+@subtitle.command("extract")
+@click.argument("video", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--track", default=0, show_default=True, type=click.IntRange(min=0), help="Subtitle track number (0 = first).")
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Subtitle file to write (.srt, .ass or .vtt). Default: VIDEO's name with the track language and .srt.")
+@click.option("--list", "list_only", is_flag=True, help="Only list the subtitle tracks.")
+def subtitle_extract(video: Path, track: int, out_file: Path | None, list_only: bool) -> None:
+    """Pull a subtitle track out of VIDEO (MKV/MP4) into a subtitle file."""
+    try:
+        tracks = subtitle_tracks(video)
+        if list_only:
+            if not tracks:
+                click.echo(f"{video}: no subtitle tracks")
+            for i, t in enumerate(tracks):
+                click.echo(f"{i}: {t['language']} ({t['codec']})")
+            return
+        if out_file is None:
+            lang = tracks[track]["language"] if 0 <= track < len(tracks) else "und"
+            out_file = video.with_name(f"{video.stem}.{lang}.srt")
+        extract_subtitles(video, out_file, track=track)
+    except BurnError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Wrote track {track}: {out_file}")

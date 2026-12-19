@@ -169,6 +169,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   STYLE, REGION blocks, cue ids and inline tags are handled on input. `vf subtitle build --format
   vtt` and `video.subtitle` inputs accept it too. 3 tests.
 
+- **Soft subtitles: `vf subtitle mux` and `vf subtitle extract`**: `mux` adds `.srt`/`.ass`/`.vtt`
+  files as selectable tracks with language tags (two-letter codes mapped to ISO 639-2) without
+  re-encoding, first track default, ASS kept in MKV and `mov_text` in MP4/MOV; `extract` lists
+  tracks or writes one back out as `.srt`/`.ass`/`.vtt`. New `mux_subtitles()`,
+  `extract_subtitles()`, `subtitle_tracks()`, `iso639_2()`. 3 tests.
+
 ### Changed & Fixed
 - **Fix red CI on `main` (Ubuntu only) after 5a900d5**: `test_upload_ref_files_detects_filename_remove_button` passed a Windows path, which is not a path on Linux/macOS, so the Gemini Web upload file name never matched; the test now uses a native path. `docs/CLI.md` regenerated with the indentation-free renderer.
 - **Fix red CI on `main` after #9**: `docs/CLI.md` freshness test failed on Python 3.11 and 3.12 because those versions keep docstring indentation in click's help text (3.13 strips it); the generator now runs `inspect.cleandoc`, so the page is identical on every supported Python. Lint limits that are NaN or infinite are rejected with a clear error (review note on #9) instead of slipping past the check or raising `OverflowError`. 7 tests.
