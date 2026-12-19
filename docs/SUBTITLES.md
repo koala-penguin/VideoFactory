@@ -102,14 +102,30 @@ vf subtitle check film.ko.srt --max-cps 17 --min-duration 0   # stricter speed, 
 `vf subtitle fix film.ko.srt` repairs what it can without moving any start time and writes
 `film.ko.fixed.srt`: a cue that runs into the next one ends `--gap` (0.12 s) before it, and a cue
 that flashes by or reads too fast is held longer where the next cue leaves room. It prints each
-change and anything `check` would still report, such as a line that is simply too long.
+change and anything `check` would still report, such as a line that is simply too long. For an
+`.srt` or `.vtt`, `--in-place` overwrites the file and keeps the original as `film.ko.srt.bak`
+(nothing is written when no cue changes).
 
 In CI, `--format github` turns each problem into an annotation on the pull request, and
 `--format json` prints one report (file, cue number, start time, line and message) for other
 tools. Annotations point at the cue's timing line in `.srt`/`.vtt` and its `Dialogue:` line in `.ass`:
 
 ```yaml
-- run: vf subtitle check subs/*.srt --format github
+# .github/workflows/subtitles.yml
+name: subtitles
+on:
+  pull_request:
+    paths: ["subs/**"]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .   # VideoFactory itself; in another repo, install it from its Git URL
+      - run: vf subtitle check subs --format github   # a folder means every .srt/.ass/.vtt under it
 ```
 
 ### Fix sync and re-time after translating

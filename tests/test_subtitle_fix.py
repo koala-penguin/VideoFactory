@@ -175,3 +175,47 @@ def test_subtitle_step_fix_runs_before_lint(tmp_path: Path, monkeypatch: pytest.
     assert calls and out.suffix == ".mp4"
     ends = sorted((c.style, c.end) for c in read_subtitles(sidecar))
     assert ends == [("Default", 1.88), ("Default", 2.7), ("Top", 1.88), ("Top", 2.7)]
+
+
+def test_cli_fix_in_place_keeps_a_backup(tmp_path: Path) -> None:
+    src = tmp_path / "a.srt"
+    src.write_text(SRT, encoding="utf-8")
+    runner = CliRunner()
+    result = runner.invoke(main, ["subtitle", "fix", str(src), "--in-place"], catch_exceptions=False)
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "a.srt.bak").read_text(encoding="utf-8") == SRT
+    assert [c.end for c in read_subtitles(src)] == [1.88, 2.7]
+    assert not (tmp_path / "a.fixed.srt").exists()
+
+    (tmp_path / "a.srt.bak").unlink()
+    again = runner.invoke(main, ["subtitle", "fix", str(src), "--in-place"])
+    assert again.exit_code == 0 and "Nothing to fix" in again.output
+    assert not (tmp_path / "a.srt.bak").exists()
+
+    ass = tmp_path / "a.ass"
+    write_subtitles(read_subtitles(src), ass)
+    for args, message in (
+        ([str(ass), "--in-place"], "only .srt and .vtt files can be fixed in place"),
+        ([str(src), "--in-place", "--out", str(tmp_path / "b.srt")], "use either --in-place or --out"),
+        ([str(src), "--out", str(src)], "use --in-place"),
+    ):
+        bad = runner.invoke(main, ["subtitle", "fix", *args])
+        assert bad.exit_code != 0 and message in bad.output, bad.output
+
+
+def test_check_reads_every_subtitle_file_in_a_folder(tmp_path: Path) -> None:
+    subs = tmp_path / "subs"
+    (subs / "ep2").mkdir(parents=True)
+    (subs / "ep1.srt").write_text("1\n00:00:00,000 --> 00:00:02,000\nHello.\n", encoding="utf-8")
+    (subs / "ep2" / "ep2.srt").write_text(SRT, encoding="utf-8")
+    (subs / "notes.csv").write_text("not,subtitles\n", encoding="utf-8")
+    result = CliRunner().invoke(main, ["subtitle", "check", str(subs)])
+    assert result.exit_code == 1
+    assert f"{subs / 'ep1.srt'}: OK (1 cues)" in result.output
+    assert f"{subs / 'ep2' / 'ep2.srt'}: Cue 2 starts" in result.output
+    assert "notes.csv" not in result.output
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = CliRunner().invoke(main, ["subtitle", "check", str(empty)])
+    assert result.exit_code != 0 and "no .srt, .ass or .vtt files" in result.output

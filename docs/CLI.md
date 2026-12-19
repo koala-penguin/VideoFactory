@@ -363,7 +363,8 @@ speed, as `vf subtitle build` would).
 
 Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
 that start or end after the video's end are flagged too. `--format github` prints each problem
-as an error annotation, shown on the pull request's changed files.
+as an error annotation, shown on the pull request's changed files. A folder stands for every
+.srt, .ass and .vtt file under it.
 
 ```text
 vf subtitle check [OPTIONS] FILES...
@@ -432,6 +433,7 @@ vf subtitle fix [OPTIONS] SOURCE
 | --- | --- |
 | `SOURCE` |  |
 | `--out FILE` | Output file (default: SOURCE with .fixed before the extension). |
+| `--in-place` | Overwrite an .srt or .vtt SOURCE, keeping the original as SOURCE.bak (nothing is written if no cue changes). |
 | `--gap FLOAT RANGE` | Seconds left between a trimmed cue and the next one.  [default: 0.12; x>=0] |
 | `--min-duration FLOAT RANGE` | Hold cues at least this long where there's room; 0 turns it off.  [default: 0.7; x>=0] |
 | `--max-cps FLOAT RANGE` | Hold fast cues long enough to read at this speed where there's room; 0 turns it off.  [default: 20.0; x>=0] |

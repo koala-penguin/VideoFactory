@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import shutil
 from pathlib import Path
 
 import click
@@ -229,7 +230,7 @@ def subtitle_convert(
 
 
 @subtitle.command("check")
-@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
 @click.option("--max-cps", default=LINT_DEFAULTS["max_cps"], show_default=True, type=click.FloatRange(min=0),
               help="Reading speed limit in columns/s (CJK characters count 2); 0 turns it off.")
 @click.option("--max-width", default=int(LINT_DEFAULTS["max_width"]), show_default=True, type=click.IntRange(min=0),
@@ -254,8 +255,10 @@ def subtitle_check(
 
     Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
     that start or end after the video's end are flagged too. `--format github` prints each problem
-    as an error annotation, shown on the pull request's changed files.
+    as an error annotation, shown on the pull request's changed files. A folder stands for every
+    .srt, .ass and .vtt file under it.
     """
+    files = _expand_folders(files)
     failed = 0
     length: float | None = None
     report: list[dict[str, object]] = []
@@ -295,6 +298,21 @@ def subtitle_check(
 
 
 _CUE_REF = re.compile(r"^Cue (\d+)")
+_CHECKED_IN_FOLDERS = (".srt", ".ass", ".ssa", ".vtt")
+
+
+def _expand_folders(paths: tuple[Path, ...]) -> tuple[Path, ...]:
+    """Files as given; a folder becomes its subtitle files (recursively, sorted)."""
+    out: list[Path] = []
+    for path in paths:
+        if path.is_dir():
+            found = sorted(p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in _CHECKED_IN_FOLDERS)
+            if not found:
+                raise click.ClickException(f"{path}: no .srt, .ass or .vtt files in this folder")
+            out += found
+        else:
+            out.append(path)
+    return tuple(out)
 
 
 def cue_line_numbers(path: Path, count: int) -> list[int] | None:
@@ -371,6 +389,8 @@ def _read_or_fail(source: Path) -> list[Cue]:
 @click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
               help="Output file (default: SOURCE with .fixed before the extension).")
+@click.option("--in-place", is_flag=True,
+              help="Overwrite an .srt or .vtt SOURCE, keeping the original as SOURCE.bak (nothing is written if no cue changes).")
 @click.option("--gap", default=0.12, show_default=True, type=click.FloatRange(min=0),
               help="Seconds left between a trimmed cue and the next one.")
 @click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
@@ -379,7 +399,7 @@ def _read_or_fail(source: Path) -> list[Cue]:
               help="Hold fast cues long enough to read at this speed where there's room; 0 turns it off.")
 @_with_ass_options
 def subtitle_fix_cmd(
-    source: Path, out_file: Path | None, gap: float, min_duration: float, max_cps: float,
+    source: Path, out_file: Path | None, in_place: bool, gap: float, min_duration: float, max_cps: float,
     width: int, height: int, font: str,
 ) -> None:
     """Fix overlapping, flashing and too-fast cues in SOURCE without moving any start time.
@@ -388,18 +408,34 @@ def subtitle_fix_cmd(
     short or too fast to read is held longer where the next cue leaves room. Prints each change,
     then whatever `vf subtitle check` would still report.
     """
-    if out_file is not None and out_file.suffix.lower() in SHEET_SUFFIXES:
-        raise click.BadParameter("write .srt, .ass or .vtt; use `vf subtitle sheet` for a sheet", param_hint="--out")
-    default = source.with_suffix(".srt") if source.suffix.lower() in SHEET_SUFFIXES else source
-    out, fmt = _derived_output(default, out_file, "fixed")
-    if out.resolve() == source.resolve():
-        raise click.BadParameter("output is the same file as the input", param_hint="--out")
+    if in_place:
+        if out_file is not None:
+            raise click.BadParameter("use either --in-place or --out", param_hint="--in-place")
+        if source.suffix.lower() not in (".srt", ".vtt"):
+            # Re-writing ASS would replace its own styles and resolution; a sheet has no timing to fix.
+            raise click.BadParameter("only .srt and .vtt files can be fixed in place; pass --out", param_hint="--in-place")
+        out, fmt = source, source.suffix.lower()[1:]
+    else:
+        if out_file is not None and out_file.suffix.lower() in SHEET_SUFFIXES:
+            raise click.BadParameter("write .srt, .ass or .vtt; use `vf subtitle sheet` for a sheet", param_hint="--out")
+        if out_file is not None and out_file.resolve() == source.resolve():
+            raise click.BadParameter("output is the same file as the input; use --in-place", param_hint="--out")
+        default = source.with_suffix(".srt") if source.suffix.lower() in SHEET_SUFFIXES else source
+        out, fmt = _derived_output(default, out_file, "fixed")
     try:
-        fixed, notes = fix_cues(_read_or_fail(source), gap=gap, min_duration=min_duration or None, max_cps=max_cps or None)
+        original = _read_or_fail(source)
+        fixed, notes = fix_cues(original, gap=gap, min_duration=min_duration or None, max_cps=max_cps or None)
     except SubtitleError as exc:
         raise click.ClickException(str(exc)) from exc
     for note in notes:
         click.echo(note)
+    if in_place:
+        if fixed == original:
+            click.echo(f"Nothing to fix; left {source} as it was")
+            return
+        backup = source.with_name(source.name + ".bak")
+        shutil.copy2(source, backup)
+        click.echo(f"Kept the original as {backup}")
     try:
         write_subtitles(fixed, out, **_ass_options(fmt, width, height, font))
     except SubtitleError as exc:
