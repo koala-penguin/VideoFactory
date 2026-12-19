@@ -7,6 +7,7 @@ import math
 import re
 import shutil
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -557,13 +558,21 @@ def subtitle_sheet_cmd(source: Path, out_file: Path | None, translate: bool, oth
 
 
 @subtitle.command("stats")
-@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
 @click.option("--json", "as_json", is_flag=True, help="Print the numbers as JSON.")
 def subtitle_stats_cmd(files: tuple[Path, ...], as_json: bool) -> None:
-    """Show cue count, time span, on-screen time, reading speed and widest line for FILES."""
-    report = {str(path): subtitle_stats(_read_or_fail(path)) for path in files}
+    """Show cue count, time span, on-screen time, reading speed and widest line for FILES.
+
+    A folder stands for every .srt, .ass and .vtt file under it. With more than one file, a last
+    line adds them up (in JSON, a "total" entry).
+    """
+    paths = _expand_folders(files)
+    report: dict[str, dict[str, Any]] = {}
+    for path in paths:
+        report[str(path)] = subtitle_stats(_read_or_fail(path))
+    total = _stats_total(list(report.values())) if len(paths) > 1 else None
     if as_json:
-        click.echo(json.dumps(report, indent=2, ensure_ascii=False))
+        click.echo(json.dumps({**report, **({"total": total} if total else {})}, indent=2, ensure_ascii=False))
         return
     for path, st in report.items():
         span = (
@@ -574,6 +583,29 @@ def subtitle_stats_cmd(files: tuple[Path, ...], as_json: bool) -> None:
             f"reading speed {st['mean_cps']} avg / {st['max_cps']} max columns/s "
             f"(fastest cues {st['fastest_cues']}), widest line {st['widest_line']} columns"
         )
+    if total is not None:
+        click.echo(
+            f"total: {total['files']} files, {total['cues']} cues ({total['titles']} titles), "
+            f"{total['on_screen_s']}s on screen, fastest {total['max_cps']} columns/s, "
+            f"widest line {total['widest_line']} columns"
+        )
+
+
+def _stats_total(stats: list[dict[str, Any]]) -> dict[str, Any]:
+    """Add up per-file :func:`subtitle_stats`: counts and on-screen time sum, extremes take the max."""
+
+    def most(key: str) -> Any:
+        values = [st[key] for st in stats if st.get(key) is not None]
+        return max(values) if values else None
+
+    return {
+        "files": len(stats),
+        "cues": sum(st["cues"] for st in stats),
+        "titles": sum(st["titles"] for st in stats),
+        "on_screen_s": round(sum(st["on_screen_s"] for st in stats), 3),
+        "max_cps": most("max_cps"),
+        "widest_line": most("widest_line"),
+    }
 
 
 @subtitle.command("burn")

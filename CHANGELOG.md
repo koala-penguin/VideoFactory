@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **`vf subtitle stats` for folders, README refresh**: `stats` takes folders like `check` and adds a total line (a `total` entry in JSON) for more than one file; the README's subtitle section now shows `check`, `mux`, sheets and the offline example. 1 test.
 - **`vf subtitle fix --in-place` and folder checks**: `fix --in-place` overwrites an `.srt`/`.vtt` and keeps `<file>.bak` (writes nothing when no cue changes; `.ass` is refused so its own styles survive); `vf subtitle check FOLDER` checks every `.srt`/`.ass`/`.vtt` under it; `docs/SUBTITLES.md` has a ready-to-copy GitHub Actions workflow that annotates pull requests. 2 tests.
 - **`video.subtitle` `params.fix` and line-precise annotations**: `fix: true` (or `{gap, min_duration, max_cps}`) runs `fix_cues` on each language before lint and burn; `vf subtitle check --format github|json` now names the cue's line (timing line in .srt/.vtt, `Dialogue:` line in .ass), only when the file's cue lines match the parsed cues one to one. 5 tests.
 - **`vf subtitle fix` and machine-readable checks**: `fix_cues` / `vf subtitle fix` trims cues that run into the next one and holds flash or too-fast cues longer where there's room, never moving a start time, and prints each change plus whatever `check` would still report. `vf subtitle check --format json` prints one report (file, cue, start, message) and `--format github` prints GitHub Actions error annotations. 4 tests.

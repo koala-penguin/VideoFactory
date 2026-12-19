@@ -219,3 +219,22 @@ def test_check_reads_every_subtitle_file_in_a_folder(tmp_path: Path) -> None:
     empty.mkdir()
     result = CliRunner().invoke(main, ["subtitle", "check", str(empty)])
     assert result.exit_code != 0 and "no .srt, .ass or .vtt files" in result.output
+
+
+def test_stats_reads_folders_and_adds_a_total(tmp_path: Path) -> None:
+    subs = tmp_path / "subs"
+    (subs / "ep2").mkdir(parents=True)
+    (subs / "ep1.srt").write_text("1\n00:00:00,000 --> 00:00:02,000\nHello.\n", encoding="utf-8")
+    (subs / "ep2" / "ep2.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\n안녕하세요 여러분\n", encoding="utf-8")
+    runner = CliRunner()
+    result = runner.invoke(main, ["subtitle", "stats", str(subs)])
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-1] == (
+        "total: 2 files, 2 cues (0 titles), 3.0s on screen, fastest 16.0 columns/s, widest line 17 columns"
+    )
+    data = json.loads(runner.invoke(main, ["subtitle", "stats", "--json", str(subs)]).output)
+    assert data["total"] == {
+        "files": 2, "cues": 2, "titles": 0, "on_screen_s": 3.0, "max_cps": 16.0, "widest_line": 17,
+    }
+    single = json.loads(runner.invoke(main, ["subtitle", "stats", "--json", str(subs / "ep1.srt")]).output)
+    assert "total" not in single

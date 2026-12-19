@@ -183,11 +183,13 @@ It exercises the planner, the SQLite ledger, the SHA-256 asset cache and FFmpeg 
 ### Add Subtitles in Any Language (Offline)
 
 ```bash
-vf subtitle build film.txt --lang ko --format ass          # script -> timed film.ko.ass
+vf subtitle build film.txt --lang ko --format ass          # script (or a .csv sheet) -> timed film.ko.ass
+vf subtitle check film.ko.ass                              # overlaps, reading speed, line width
 vf subtitle burn final.mp4 film.ko.ass --out final.ko.mp4 --font "Malgun Gothic"
+vf subtitle mux final.mp4 film.ko.srt film.en.srt          # or selectable tracks, no re-encode
 ```
 
-Width-aware wrapping and reading-speed timing for Korean, Japanese, Chinese and Latin scripts, `@title` location titles, SRT/ASS conversion and FFmpeg hard-burn that keeps the native audio. See [docs/SUBTITLES.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/SUBTITLES.md).
+Width-aware wrapping and reading-speed timing for Korean, Japanese, Chinese and Latin scripts, `@title` location titles, SRT/ASS/WebVTT conversion, FFmpeg hard-burn that keeps the native audio, dual-language and soft-track output, a spreadsheet round trip for translators (`vf subtitle sheet`), and `check`/`fix` for delivery and CI. Try it offline with `vf --workspace ./local/subs run examples/hello_subtitles.yaml`. See [docs/SUBTITLES.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/SUBTITLES.md).
 
 ### Render a Video (Requires 1+ Configured Backend)
 

@@ -546,6 +546,9 @@ vf subtitle sheet [OPTIONS] SOURCE
 
 Show cue count, time span, on-screen time, reading speed and widest line for FILES.
 
+A folder stands for every .srt, .ass and .vtt file under it. With more than one file, a last
+line adds them up (in JSON, a "total" entry).
+
 ```text
 vf subtitle stats [OPTIONS] FILES...
 ```
