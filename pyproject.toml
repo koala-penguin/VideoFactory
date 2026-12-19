@@ -36,6 +36,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "jsonschema>=4.18",
 ]
 flow = [
     "gflow-cli>=0.114.0,<0.200",

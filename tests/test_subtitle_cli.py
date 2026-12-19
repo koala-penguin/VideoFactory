@@ -191,3 +191,13 @@ def test_build_lint_refuses_to_write_failing_subtitles(tmp_path: Path) -> None:
     good = runner.invoke(main, ["subtitle", "build", str(script), "--lint"])
     assert good.exit_code == 0, good.output
     assert [c.text for c in read_subtitles(tmp_path / "film.srt")] == ["Hi.", "Short."]
+
+
+def test_convert_lint_refuses_to_write_failing_subtitles(tmp_path: Path) -> None:
+    src = tmp_path / "in.srt"
+    src.write_text("1\n00:00:01,000 --> 00:00:01,200\nflash\n", encoding="utf-8")
+    bad = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--lint"])
+    assert bad.exit_code == 1 and "nothing written" in bad.output
+    assert not (tmp_path / "in.ass").exists()
+    ok = CliRunner().invoke(main, ["subtitle", "convert", str(src)])
+    assert ok.exit_code == 0 and (tmp_path / "in.ass").exists()

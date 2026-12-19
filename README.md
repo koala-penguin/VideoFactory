@@ -151,6 +151,8 @@ vf plan --json examples/character_video_template.yaml   # machine-readable plan 
 vf models --type video.generate                         # routing order for one step type
 ```
 
+Every command is listed in the [CLI reference](https://github.com/koala-penguin/VideoFactory/blob/main/docs/CLI.md). For autocompletion while you write a manifest, point your editor at [`docs/manifest.schema.json`](https://github.com/koala-penguin/VideoFactory/blob/main/docs/manifest.schema.json) (or run `vf schema` to include your plugins), e.g. with `# yaml-language-server: $schema=<path>` as the first line.
+
 Example `vf plan` output:
 
 ```text

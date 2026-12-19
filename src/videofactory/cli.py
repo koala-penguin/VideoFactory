@@ -571,4 +571,28 @@ def plugins_new(name: str, parent: Path) -> None:
     click.echo(f"Created {root}")
     click.echo(f'Next: fill in src/vf_{name}_plugin/__init__.py, then pip install -e "{root}[dev]" and vf plugins')
 
+
+@main.command("schema")
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Write to this file instead of printing.")
+def schema_cmd(out_file: Path | None) -> None:
+    """Print the manifest JSON Schema (step types, models and backends, plugins included).
+
+    Point your editor at it for autocompletion, e.g. add
+    `# yaml-language-server: $schema=manifest.schema.json` to the top of project.yaml.
+    """
+    from .manifest_schema import manifest_schema
+    from .models import ModelRegistry
+    from .plugins import discover_provider_plugins, register_plugin_models
+
+    registry = ModelRegistry()
+    register_plugin_models(registry, discover_provider_plugins())
+    text = json.dumps(manifest_schema(registry), indent=2, ensure_ascii=False) + "\n"
+    if out_file is None:
+        click.echo(text, nl=False)
+        return
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(text, encoding="utf-8", newline="\n")
+    click.echo(f"Wrote {out_file}")
+
 main.add_command(subtitle)

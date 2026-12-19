@@ -156,12 +156,15 @@ def subtitle_build(
               help="Output file (.srt or .ass). Defaults to SOURCE with the other format's suffix.")
 @click.option("--shift", default=0.0, show_default=True, type=float, help="Move every cue by this many seconds (negative = earlier).")
 @click.option("--max-cps", default=None, type=click.FloatRange(min=0, min_open=True), help="Warn about cues read faster than this.")
+@click.option("--lint", is_flag=True,
+              help="Run the `vf subtitle check` limits on the result and write nothing if any fail.")
 @_with_ass_options
 def subtitle_convert(
     source: Path,
     out_file: Path | None,
     shift: float,
     max_cps: float | None,
+    lint: bool,
     width: int,
     height: int,
     font: str,
@@ -183,6 +186,12 @@ def subtitle_convert(
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     if shift:
         cues = shift_cues(cues, shift)
+    if lint:
+        problems = lint_cues(cues)
+        for problem in problems:
+            click.echo(f"{source}: {problem}", err=True)
+        if problems:
+            raise click.ClickException(f"{len(problems)} lint problem(s); nothing written")
     _write(cues, out_file, fmt, width, height, font, max_cps=max_cps)
 
 

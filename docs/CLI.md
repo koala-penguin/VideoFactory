@@ -1,0 +1,387 @@
+# `vf` command reference
+
+Generated from the commands' own help by `python -m videofactory.cli_reference > docs/CLI.md`;
+`tests/test_cli_reference.py` fails when this page is out of date. Run any command with `--help`
+for the same text.
+
+## `vf`
+
+VideoFactory: frugal multi-backend AI video production suite.
+
+```text
+vf [OPTIONS] COMMAND [ARGS]...
+```
+
+| Option | Description |
+| --- | --- |
+| `--version` | Show the version and exit. |
+| `--workspace PATH` | VideoFactory workspace root (defaults to current directory). |
+| `--help` | Show this message and exit. |
+
+## `vf assemble`
+
+Normalize and assemble clips + audio into one MP4 using FFmpeg.
+
+```text
+vf assemble [OPTIONS] CLIPS...
+```
+
+| Option | Description |
+| --- | --- |
+| `CLIPS...` |  |
+| `--out PATH` | [required] |
+| `--voiceover PATH` |  |
+| `--music PATH` |  |
+| `--music-volume FLOAT` |  |
+| `--help` | Show this message and exit. |
+
+## `vf breaker`
+
+Manage safety circuit breakers.
+
+```text
+vf breaker [OPTIONS] COMMAND [ARGS]...
+```
+
+| Option | Description |
+| --- | --- |
+| `--help` | Show this message and exit. |
+
+## `vf breaker reset`
+
+Manually re-enable a tripped circuit breaker.
+
+```text
+vf breaker reset [OPTIONS] BACKEND
+```
+
+| Option | Description |
+| --- | --- |
+| `BACKEND` |  |
+| `--help` | Show this message and exit. |
+
+## `vf comfy`
+
+Inspect local ComfyUI capabilities.
+
+```text
+vf comfy [OPTIONS] COMMAND [ARGS]...
+```
+
+| Option | Description |
+| --- | --- |
+| `--help` | Show this message and exit. |
+
+## `vf comfy models`
+
+List live ComfyUI GPU stats and installed models.
+
+```text
+vf comfy models [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--folder TEXT` | Specific model folder (e.g., diffusion_models, loras). |
+| `--help` | Show this message and exit. |
+
+## `vf demo`
+
+Render the no-login offline demo MP4 (FFmpeg + Pillow only); works from any install.
+
+```text
+vf demo [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--plan-only` | Print the plan without rendering. |
+| `--save-manifest FILE` | Also save the demo manifest to this file, to edit and run with `vf run`. |
+| `--help` | Show this message and exit. |
+
+## `vf doctor`
+
+Inspect browsers, ComfyUI, isolated venvs, provider auth, and circuit breakers.
+
+```text
+vf doctor [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--json` | Print the report as JSON (for scripts and CI). |
+| `--help` | Show this message and exit. |
+
+## `vf flow-image`
+
+Generate a 0-credit image or character sheet via Google Flow.
+
+```text
+vf flow-image [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--prompt TEXT` | Image generation prompt.  [required] |
+| `--model TEXT` | Flow image model (flow:nano-pro, flow:nano2, flow:nano2-lite). |
+| `--aspect TEXT` | Aspect ratio (16:9, 9:16, 1:1, 4:3, 3:4). |
+| `--ref TEXT` | Reference image path (repeatable). |
+| `--out-file TEXT` | Optional destination path to copy the generated image. |
+| `--character-profile` | Generate a 4-panel character turnaround reference sheet. |
+| `--allow-fallback` | Allow fallback to other image backends if Flow fails. |
+| `--seed INTEGER` | Cache variation seed (0 shares default SHA-256 cache). |
+| `--account TEXT` | Flow account profile name. |
+| `--json` | Emit machine-readable JSON to stdout. |
+| `--help` | Show this message and exit. |
+
+## `vf login`
+
+Open interactive headed browser login for one isolated service profile.
+
+```text
+vf login [OPTIONS] {flow|chatgpt|gemini|notebooklm}
+```
+
+| Option | Description |
+| --- | --- |
+| `{flow\|chatgpt\|gemini\|notebooklm}` |  |
+| `--account TEXT` | Account profile label. |
+| `--help` | Show this message and exit. |
+
+## `vf mcp`
+
+Run the unified VideoFactory stdio MCP server.
+
+```text
+vf mcp [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--help` | Show this message and exit. |
+
+## `vf models`
+
+List models (built-in and from plugins), or the routing order for one step type.
+
+```text
+vf models [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--type TEXT` | Only models for this step type, in routing order. |
+| `--mode [cloud_first\|local_first]` | Routing mode for --type ordering (default: the registry default). |
+| `--json` | Print as JSON. |
+| `--help` | Show this message and exit. |
+
+## `vf plan`
+
+Validate project.yaml, check retiring models, and print the frugal execution plan.
+
+```text
+vf plan [OPTIONS] MANIFEST_PATH
+```
+
+| Option | Description |
+| --- | --- |
+| `MANIFEST_PATH` |  |
+| `--json` | Print the plan as JSON (for scripts and CI). |
+| `--help` | Show this message and exit. |
+
+## `vf plugins`
+
+List third-party provider plugins (entry-point group `videofactory.providers`).
+
+```text
+vf plugins [OPTIONS] [COMMAND] [ARGS]...
+```
+
+| Option | Description |
+| --- | --- |
+| `--help` | Show this message and exit. |
+
+## `vf plugins new`
+
+Create a starter plugin package for backend NAME (e.g. `my_api`), with offline tests.
+
+```text
+vf plugins new [OPTIONS] NAME
+```
+
+| Option | Description |
+| --- | --- |
+| `NAME` |  |
+| `--dir DIRECTORY` | Folder to create the plugin package in.  [default: .] |
+| `--help` | Show this message and exit. |
+
+## `vf reset-step`
+
+Reset a FAILED / NEEDS_HUMAN / BLOCKED step back to PENDING for re-execution.
+
+```text
+vf reset-step [OPTIONS] STEP_ID
+```
+
+| Option | Description |
+| --- | --- |
+| `STEP_ID` |  |
+| `--reset-attempts` | Also reset paid_attempts counter to 0. |
+| `--help` | Show this message and exit. |
+
+## `vf run`
+
+Execute project.yaml with write-ahead credit safety.
+
+```text
+vf run [OPTIONS] MANIFEST_PATH
+```
+
+| Option | Description |
+| --- | --- |
+| `MANIFEST_PATH` |  |
+| `--help` | Show this message and exit. |
+
+## `vf schema`
+
+Print the manifest JSON Schema (step types, models and backends, plugins included).
+
+Point your editor at it for autocompletion, e.g. add
+`# yaml-language-server: $schema=manifest.schema.json` to the top of project.yaml.
+
+```text
+vf schema [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--out FILE` | Write to this file instead of printing. |
+| `--help` | Show this message and exit. |
+
+## `vf status`
+
+Show persisted pipeline steps, budget ledger, and circuit breakers.
+
+```text
+vf status [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--project TEXT` | Filter by project name. |
+| `--help` | Show this message and exit. |
+
+## `vf studio`
+
+Launch the VideoFactory local FastAPI dashboard.
+
+```text
+vf studio [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--host TEXT` |  |
+| `--port INTEGER` |  |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle`
+
+Multi-language subtitles: build .srt/.ass from a script, convert and retime.
+
+```text
+vf subtitle [OPTIONS] COMMAND [ARGS]...
+```
+
+| Option | Description |
+| --- | --- |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle build`
+
+Time a plain-text SCRIPT by reading speed.
+
+One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
+'@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title (ASS output).
+
+```text
+vf subtitle build [OPTIONS] SCRIPT
+```
+
+| Option | Description |
+| --- | --- |
+| `SCRIPT` |  |
+| `--out FILE` | Output file (.srt or .ass). Defaults to SCRIPT's name with the language and format suffix. |
+| `--format [srt\|ass]` | Output format (default: from --out, else srt). |
+| `--lang TEXT` | Language tag for the default file name, e.g. ko -> film.ko.srt. |
+| `--start FLOAT RANGE` | First cue start (seconds).  [default: 0.0; x>=0] |
+| `--cps FLOAT RANGE` | Reading speed in columns/second (a wide CJK character counts as 2).  [default: 17.0; x>0] |
+| `--min-duration FLOAT` | [default: 1.0] |
+| `--max-duration FLOAT` | [default: 7.0] |
+| `--gap FLOAT RANGE` | [default: 0.12; x>=0] |
+| `--title-duration FLOAT RANGE` | Seconds an @title location title stays on screen.  [default: 3.0; x>0] |
+| `--max-width INTEGER RANGE` | Columns per line.  [default: 42; x>=2] |
+| `--max-lines INTEGER RANGE` | Lines per cue.  [default: 2; x>=1] |
+| `--lint` | Run the `vf subtitle check` limits on the result and write nothing if any fail. |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle burn`
+
+Hard-burn SUBS (.srt or .ass) into VIDEO with FFmpeg/libass, copying the audio as is.
+
+```text
+vf subtitle burn [OPTIONS] VIDEO SUBS
+```
+
+| Option | Description |
+| --- | --- |
+| `VIDEO` |  |
+| `SUBS` |  |
+| `--out FILE` | Output video (e.g. film.ko.mp4).  [required] |
+| `--font TEXT` | Installed font; for Korean/Japanese/Chinese use a CJK font such as "Malgun Gothic" or "Noto Sans CJK KR".  [default: Arial] |
+| `--font-size INTEGER RANGE` | Dialogue font size (default: 5% of video height).  [x>=6] |
+| `--crf INTEGER RANGE` | x264 quality (lower = better).  [default: 18; 0<=x<=51] |
+| `--preset [ultrafast\|superfast\|veryfast\|faster\|fast\|medium\|slow\|slower\|veryslow]` | [default: medium] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle check`
+
+Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
+
+Exits with status 1 when any file has a problem, so it can guard a CI job.
+
+```text
+vf subtitle check [OPTIONS] FILES...
+```
+
+| Option | Description |
+| --- | --- |
+| `FILES...` |  |
+| `--max-cps FLOAT RANGE` | Reading speed limit in columns/s (CJK characters count 2); 0 turns it off.  [default: 20.0; x>=0] |
+| `--max-width INTEGER RANGE` | Widest allowed line in columns; 0 turns it off.  [default: 42; x>=0] |
+| `--max-lines INTEGER RANGE` | Most lines per cue; 0 turns it off.  [default: 2; x>=0] |
+| `--min-duration FLOAT RANGE` | Shortest time on screen in seconds; 0 turns it off.  [default: 0.7; x>=0] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle convert`
+
+Convert SOURCE between .srt and .ass, optionally shifting all cues in time.
+
+```text
+vf subtitle convert [OPTIONS] SOURCE
+```
+
+| Option | Description |
+| --- | --- |
+| `SOURCE` |  |
+| `--out FILE` | Output file (.srt or .ass). Defaults to SOURCE with the other format's suffix. |
+| `--shift FLOAT` | Move every cue by this many seconds (negative = earlier).  [default: 0.0] |
+| `--max-cps FLOAT RANGE` | Warn about cues read faster than this.  [x>0] |
+| `--lint` | Run the `vf subtitle check` limits on the result and write nothing if any fail. |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
