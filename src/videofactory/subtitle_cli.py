@@ -27,6 +27,7 @@ from .subtitles import (
     SHEET_SUFFIXES,
     SUBTITLE_SUFFIXES,
     SubtitleError,
+    cues_to_sheet,
     lint_cues,
     merge_dual,
     parse_script,
@@ -372,6 +373,31 @@ def subtitle_merge(
         raise click.BadParameter("output is the same file as an input", param_hint="--out")
     cues = merge_dual(_read_or_fail(primary), _read_or_fail(secondary))
     _write(cues, out, fmt, width, height, font, max_cps=None)
+
+
+@subtitle.command("sheet")
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output .csv or .tsv (default: SOURCE's name with .csv).")
+def subtitle_sheet_cmd(source: Path, out_file: Path | None) -> None:
+    """Export SOURCE (.srt/.ass/.vtt) as a dialogue sheet for translators or a spreadsheet.
+
+    Columns: start, hold, kind, text. Edit or translate the text column, then turn it back into
+    subtitles with `vf subtitle build SHEET`; times and location titles are kept, and line breaks
+    are re-wrapped.
+    """
+    out = out_file or source.with_suffix(".csv")
+    delimiter = SHEET_SUFFIXES.get(out.suffix.lower())
+    if delimiter is None:
+        raise click.BadParameter("output must end in .csv or .tsv", param_hint="--out")
+    if out.resolve() == source.resolve():
+        raise click.BadParameter("output is the same file as the input", param_hint="--out")
+    try:
+        text = cues_to_sheet(_read_or_fail(source), delimiter)
+    except SubtitleError as exc:
+        raise click.ClickException(f"{source}: {exc}") from exc
+    out.write_text(text, encoding="utf-8-sig" if delimiter == "," else "utf-8", newline="")
+    click.echo(f"Wrote {text.count(chr(10)) - 1} rows: {out}")
 
 
 @subtitle.command("stats")

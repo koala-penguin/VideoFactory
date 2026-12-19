@@ -89,3 +89,47 @@ def test_cli_build_reads_a_sheet(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, ["subtitle", "build", str(bad)])
     assert result.exit_code != 0 and "Row 2: kind must be" in result.output
     assert not (tmp_path / "bad.srt").exists()
+
+
+def test_cues_to_sheet_round_trips_times_titles_and_formula_text() -> None:
+    from videofactory.subtitles import cues_to_sheet
+
+    cues = parse_script("@title(4) Seoul, 2049\nRain stopped.\n@at 3.2\n-Tonight.\n\\@home\n=SUM(A1)")
+    sheet = cues_to_sheet(cues)
+    assert sheet.splitlines()[:4] == [
+        "start,hold,kind,text",
+        '0,4,title,"Seoul, 2049"',
+        "0,1,line,Rain stopped.",
+        "3.2,1,line,'-Tonight.",
+    ]
+    assert "'@home" in sheet and "'=SUM(A1)" in sheet
+    assert parse_sheet(sheet) == sorted(cues, key=lambda c: (c.start, c.style != "Title", c.end))
+    assert parse_sheet(cues_to_sheet(cues, "\t"), "\t") == parse_sheet(sheet)
+
+
+def test_cues_to_sheet_refuses_dual_language_files() -> None:
+    from videofactory.subtitles import Cue, cues_to_sheet
+
+    with pytest.raises(SubtitleError, match="export each language on its own"):
+        cues_to_sheet([Cue(0, 1, "Hi"), Cue(0, 1, "Salut", style="Top")])
+
+
+def test_cli_sheet_exports_and_builds_back(tmp_path: Path) -> None:
+    srt = tmp_path / "film.ko.srt"
+    srt.write_text(
+        "1\n00:00:00,500 --> 00:00:02,000\n안녕하세요.\n\n2\n00:00:03,000 --> 00:00:04,250\n반가워요.\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+    result = runner.invoke(main, ["subtitle", "sheet", str(srt)], catch_exceptions=False)
+    assert result.exit_code == 0, result.output
+    sheet = tmp_path / "film.ko.csv"
+    assert "Wrote 2 rows" in result.output
+    assert sheet.read_bytes().startswith(b"\xef\xbb\xbf")  # BOM so Excel reads Korean as UTF-8
+
+    result = runner.invoke(main, ["subtitle", "build", str(sheet), "--out", str(tmp_path / "back.srt")])
+    assert result.exit_code == 0, result.output
+    assert read_subtitles(tmp_path / "back.srt") == read_subtitles(srt)
+
+    bad = runner.invoke(main, ["subtitle", "sheet", str(srt), "--out", str(tmp_path / "x.xlsx")])
+    assert bad.exit_code != 0 and "must end in .csv or .tsv" in bad.output

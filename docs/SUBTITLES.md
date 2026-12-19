@@ -44,6 +44,12 @@ for a title, its duration) and `kind: title` makes a location title. Errors name
 e.g. `Row 4: @at 1 is before the previous subtitle ends (6.000s)`. A `video.subtitle` step takes
 a sheet as `inputs.subtitles` too.
 
+To go the other way, `vf subtitle sheet film.ko.srt` writes `film.ko.csv` (columns `start`, `hold`,
+`kind`, `text`) from any `.srt`, `.ass` or `.vtt`. Hand it to a translator, then run
+`vf subtitle build film.en.csv` to get the translated subtitles with the same timing. Text that a
+spreadsheet would treat as a formula (starting with `=`, `+`, `-` or `@`) gets a leading `'`,
+which `build` removes. Export a dual-language file one language at a time.
+
 ## 2. Build subtitles
 
 ```bash
@@ -147,7 +153,8 @@ MP4 first and a sidecar `.srt` second, and re-runs are cache hits.
 
 Add `lint: true` to the step's params to stop it before FFmpeg runs when the cues overlap or
 break the `vf subtitle check` limits, or give your own limits, e.g.
-`lint: {max_cps: 17, min_duration: 0}` (`0` turns a limit off).
+`lint: {max_cps: 17, min_duration: 0}` (`0` turns a limit off). With two languages each one is
+checked on its own and problems start with `params.lang` / `lang_top` (or `bottom` / `top`).
 
 Try it with `vf --workspace ./local/subs run examples/hello_subtitles.yaml`. In the sidecar
 `.srt` (and any `.srt` VideoFactory writes), location titles start with the `{\an7}` tag, so VLC,
@@ -188,4 +195,4 @@ write_subtitles(cues, "film.ko.ass", width=1920, height=1080, font="Malgun Gothi
 burn_subtitles("final.mp4", "film.ko.ass", "final.ko.mp4", font="Malgun Gothic")
 ```
 
-Other helpers: `parse_sheet` / `sheet_to_script` (dialogue sheets), `auto_time`, `wrap_text`, `text_width`, `location_title`, `shift_cues`, `validate_cues`, `parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`.
+Other helpers: `parse_sheet` / `sheet_to_script` / `cues_to_sheet` (dialogue sheets), `auto_time`, `wrap_text`, `text_width`, `location_title`, `shift_cues`, `validate_cues`, `parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`.

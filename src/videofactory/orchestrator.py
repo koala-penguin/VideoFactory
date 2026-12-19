@@ -988,8 +988,16 @@ class Orchestrator:
                 lint = {}
             if not isinstance(lint, dict):
                 raise _bad("params.lint must be true or a mapping of limits")
+            # Lint each language on its own, so cue numbers match that language's script or file.
+            tracks = [(primary, None)] if top is None else [
+                (primary, p.get("lang") if isinstance(p.get("lang"), str) else "bottom"),
+                (top, p.get("lang_top") if isinstance(p.get("lang_top"), str) else "top"),
+            ]
+            problems: list[str] = []
             try:
-                problems = lint_cues(cues, **lint)
+                for track, label in tracks:
+                    found = lint_cues(track, **lint)
+                    problems += found if label is None else [f"{label}: {problem}" for problem in found]
             except (SubtitleError, TypeError) as exc:
                 raise _bad(f"bad params.lint: {exc}") from exc
             if problems:

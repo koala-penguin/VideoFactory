@@ -489,6 +489,24 @@ vf subtitle retime [OPTIONS] SOURCE
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
 | `--help` | Show this message and exit. |
 
+## `vf subtitle sheet`
+
+Export SOURCE (.srt/.ass/.vtt) as a dialogue sheet for translators or a spreadsheet.
+
+Columns: start, hold, kind, text. Edit or translate the text column, then turn it back into
+subtitles with `vf subtitle build SHEET`; times and location titles are kept, and line breaks
+are re-wrapped.
+
+```text
+vf subtitle sheet [OPTIONS] SOURCE
+```
+
+| Option | Description |
+| --- | --- |
+| `SOURCE` |  |
+| `--out FILE` | Output .csv or .tsv (default: SOURCE's name with .csv). |
+| `--help` | Show this message and exit. |
+
 ## `vf subtitle stats`
 
 Show cue count, time span, on-screen time, reading speed and widest line for FILES.

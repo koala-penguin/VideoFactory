@@ -388,6 +388,8 @@ def sheet_to_script(text: str, delimiter: str = ",") -> tuple[str, dict[int, int
     for row_no, row in enumerate(rows, start=2):
         cells = {name: (row[i].strip() if i < len(row) else "") for name, i in col.items()}
         body = " ".join(cells["text"].split())  # one subtitle per row; the line breaker re-wraps it
+        if len(body) > 1 and body[0] == "'" and body[1] in "=+-@":
+            body = body[1:]  # formula guard written by cues_to_sheet (and by hand in spreadsheets)
         if not any(cell.strip() for cell in row):
             continue
         if not body:
@@ -411,6 +413,38 @@ def sheet_to_script(text: str, delimiter: str = ",") -> tuple[str, dict[int, int
             emit(f"@hold {cells['hold']}", row_no)
         emit("\\" + body if body[0] in "#@\\" else body, row_no)
     return "\n".join(lines), row_of
+
+
+
+_FORMULA_START = tuple("=+-@\t\r")
+
+
+def _sheet_seconds(value: float) -> str:
+    text = f"{value:.3f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def cues_to_sheet(cues: Iterable[Cue], delimiter: str = ",") -> str:
+    """A dialogue sheet (``start``, ``hold``, ``kind``, ``text``) that :func:`parse_sheet` reads back.
+
+    Every row keeps its exact start and on-screen time; line breaks inside a cue become spaces
+    (the builder re-wraps them). A text that a spreadsheet would run as a formula (starting with
+    ``=``, ``+``, ``-`` or ``@``) is written with a leading ``'``, which :func:`sheet_to_script`
+    removes. Second-language (top) cues can't be expressed in a sheet; export each language alone.
+    """
+    rows = sorted(cues, key=lambda c: (c.start, c.style != TITLE_STYLE, c.end))
+    if any(c.style == TOP_STYLE for c in rows):
+        raise SubtitleError("the file has second-language (top) cues; export each language on its own")
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=delimiter, lineterminator="\n")
+    writer.writerow(["start", "hold", "kind", "text"])
+    for cue in rows:
+        text = " ".join(cue.text.split())
+        if text.startswith(_FORMULA_START):
+            text = "'" + text
+        kind = "title" if cue.style == TITLE_STYLE else "line"
+        writer.writerow([_sheet_seconds(cue.start), _sheet_seconds(cue.duration), kind, text])
+    return buf.getvalue()
 
 
 def parse_sheet(text: str, delimiter: str = ",", **options: Any) -> list[Cue]:

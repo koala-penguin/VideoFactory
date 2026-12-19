@@ -289,3 +289,22 @@ def test_subtitle_step_reads_a_dialogue_sheet(tmp_path: Path) -> None:
         outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
     cues = read_subtitles(outputs["subs"][1])
     assert [c.text for c in cues] == ["Hello.", "#1 fan"] and cues[0].start == 0.5
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"lang": "ko", "lang_top": "en"}, "ko: Cue 1 is shown for 1.00s (minimum 2s)"),
+        ({}, "bottom: Cue 1 is shown for 1.00s (minimum 2s)"),
+    ],
+)
+def test_dual_language_lint_names_the_language(tmp_path: Path, params: dict, expected: str) -> None:
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4"},
+        params={"script": "Hi.", "script_top": "@hold 3\nHello.", "lint": {"min_duration": 2}, **params},
+    )
+    with pytest.raises(ProviderError, match="fail the lint check") as info:
+        Orchestrator._run_subtitle_step(step, tmp_path)
+    # Numbered within each language (not the merged track), and the 3 s top line passes.
+    assert str(info.value).endswith(f"fail the lint check: {expected}")
