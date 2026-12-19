@@ -115,6 +115,22 @@ class ModelRegistry:
         for spec in specs:
             self._add(spec)
 
+    def task_types(self) -> set[str]:
+        """Every step type that at least one registered model supports."""
+        return {t for spec in self.models.values() for t in spec.task_types}
+
+    def check_task_type(self, task_type: str, *, step_name: str | None = None) -> None:
+        """Raise a clear error, with the closest known type, when no model supports ``task_type``."""
+        known = self.task_types()
+        if task_type in known:
+            return
+        import difflib
+
+        where = f" in step '{step_name}'" if step_name else ""
+        close = difflib.get_close_matches(task_type, sorted(known), n=1, cutoff=0.6)
+        hint = f" Did you mean '{close[0]}'?" if close else f" Known types: {', '.join(sorted(known))}."
+        raise ModelValidationError(f"Unknown step type '{task_type}'{where}.{hint}")
+
     def resolve(self, model_ref: str) -> ModelSpec:
         ref_lower = model_ref.lower()
         if "edge-tts" in ref_lower or "edge_tts" in ref_lower:

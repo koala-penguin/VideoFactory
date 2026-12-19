@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import click
@@ -69,6 +71,23 @@ def doctor(ctx: click.Context) -> None:
             out.print("[bold]Circuit Breakers:[/bold]", breakers)
 
 
+@contextmanager
+def _manifest_errors(manifest_path: Path) -> Iterator[None]:
+    """Show manifest and routing mistakes as a one-line error instead of a traceback."""
+    from pydantic import ValidationError
+
+    from .models import ModelValidationError
+
+    try:
+        yield
+    except ModelValidationError as exc:
+        raise click.ClickException(f"{manifest_path}: {exc}") from exc
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        loc = ".".join(str(part) for part in first.get("loc", ()))
+        raise click.ClickException(f"{manifest_path}: {loc}: {first.get('msg')}") from exc
+
+
 @main.command()
 @click.argument("manifest_path", type=click.Path(exists=True, path_type=Path))
 @click.pass_context
@@ -78,8 +97,9 @@ def plan(ctx: click.Context, manifest_path: Path) -> None:
     out = Console()
     with StateStore(root / "state.sqlite") as state:
         orch = build_orchestrator(root, state)
-        manifest = load_manifest(manifest_path)
-        steps = orch.plan(manifest)
+        with _manifest_errors(manifest_path):
+            manifest = load_manifest(manifest_path)
+            steps = orch.plan(manifest)
 
     table = Table(title=f"Plan: {manifest.name} (routing_mode={manifest.effective_routing_mode})")
     table.add_column("Step")
@@ -105,7 +125,9 @@ def run(ctx: click.Context, manifest_path: Path) -> None:
     out = Console()
     with StateStore(root / "state.sqlite") as state:
         orch = build_orchestrator(root, state)
-        manifest = load_manifest(manifest_path)
+        with _manifest_errors(manifest_path):
+            manifest = load_manifest(manifest_path)
+            orch.plan(manifest)  # routing mistakes surface here, before anything runs
         outputs = orch.run(manifest)
     out.print_json(json.dumps({k: [str(p) for p in v] for k, v in outputs.items()}))
 
