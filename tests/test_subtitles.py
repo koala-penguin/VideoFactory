@@ -386,6 +386,9 @@ def test_lint_cues_uses_check_defaults_and_can_turn_limits_off() -> None:
         lint_cues(flash, max_wdith=40)
     with pytest.raises(SubtitleError, match="max_lines"):
         lint_cues(flash, max_lines=True)
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(SubtitleError, match="max_width"):
+            lint_cues(flash, max_width=bad)
 
 
 @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])

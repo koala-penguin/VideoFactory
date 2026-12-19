@@ -175,6 +175,25 @@ def test_cli_flow_image_json_and_seed_cache(
     assert r3.exit_code == 0, r3.output
     assert len(fake_flow.submitted) == 2
 
+    # Run with explicit --project -> forwarded to step.params["project"]
+    r4 = runner.invoke(
+        cli_main,
+        [
+            "--workspace",
+            str(tmp_path),
+            "flow-image",
+            "--prompt",
+            "Han dynasty general",
+            "--model",
+            "flow:nano2",
+            "--project",
+            "proj-test-123",
+            "--json",
+        ],
+    )
+    assert r4.exit_code == 0, r4.output
+    assert fake_flow.submitted[-1].params["project"] == "proj-test-123"
+
 
 @pytest.mark.parametrize("wf_name", ALL_GUI_WORKFLOWS)
 def test_gui_workflow_structure_and_links(wf_name: str) -> None:

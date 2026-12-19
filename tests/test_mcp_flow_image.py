@@ -161,7 +161,7 @@ def test_vf_flow_image_default_t2i_and_out_file(
     )
     payload = _extract_json_text(res)
 
-    assert payload["model"] == "flow:nano-pro"
+    assert payload["model"] == "flow:nano2"
     assert payload["aspect"] == "16:9"
     assert payload["credits_spent"] == 0
     assert len(payload["files"]) == 1
@@ -172,7 +172,7 @@ def test_vf_flow_image_default_t2i_and_out_file(
     assert len(fake_flow.submitted) == 1
     step = fake_flow.submitted[0]
     assert step.backend == "flow"
-    assert step.model_id == "flow:nano-pro"
+    assert step.model_id == "flow:nano2"
     assert step.step_type == "image.generate"
     assert step.cost_class == "free"
     assert step.params["aspect"] == "16:9"

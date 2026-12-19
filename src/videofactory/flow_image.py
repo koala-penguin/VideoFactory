@@ -18,7 +18,7 @@ def run_flow_image(
     root: Path,
     *,
     prompt: str,
-    model: str = "flow:nano-pro",
+    model: str = "flow:nano2",
     aspect: str = "16:9",
     reference_images: list[str] | None = None,
     out_file: str | None = None,
@@ -26,6 +26,7 @@ def run_flow_image(
     allow_fallback: bool = False,
     account: str = "default",
     seed: int = 0,
+    project: str | None = None,
     orchestrator_builder: Callable[[Path, StateStore], Orchestrator] | None = None,
 ) -> dict[str, Any]:
     """Generate a 0-credit Google Flow image (or 4-panel character sheet) via Orchestrator."""
@@ -51,7 +52,7 @@ def run_flow_image(
         ):
             raise ValueError(
                 f"vf_flow_image only supports 0-credit Flow image models "
-                f"(flow:nano-pro, flow:nano2, flow:nano2-lite); got '{model}' ({spec.id})."
+                f"(flow:nano3, flow:nano2, flow:nano2-lite, flow:nano-pro); got '{model}' ({spec.id})."
             )
         stype = "character.profile" if character_profile else "image.generate"
         if stype not in spec.task_types:
@@ -94,6 +95,9 @@ def run_flow_image(
         params: dict[str, Any] = {"aspect": aspect}
         if seed:
             params["seed"] = int(seed)
+        resolved_project = (project or "").strip() or os.environ.get("VF_FLOW_PROJECT", "").strip()
+        if resolved_project:
+            params["project"] = resolved_project
 
         manifest = ProjectManifest(
             name="mcp_flow_image",

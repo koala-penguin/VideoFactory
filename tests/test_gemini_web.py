@@ -8,6 +8,7 @@ from pathlib import Path
 from videofactory.providers.base import ErrorClass
 from videofactory.providers.gemini_web import (
     GeminiWebProvider,
+    RESPONSE_JS,
     SIGNED_IN_MARKER,
     _has_google_auth_cookies,
 )
@@ -348,5 +349,181 @@ def test_retryable_in_session_reply_and_lot_of_requests() -> None:
     )
     assert cls == ErrorClass.QUOTA
     assert charged == "no"
+
+
+def test_upload_ref_files_detects_filename_remove_button() -> None:
+    class _FakeReq:
+        def __init__(self, method: str, url: str) -> None:
+            self.method = method
+            self.url = url
+
+    class _FakeResp:
+        def __init__(self, req: _FakeReq, status: int) -> None:
+            self.request = req
+            self.url = req.url
+            self.status = status
+
+    class _FakeLoc:
+        def __init__(self, page: "_FakeUploadPage", sel: str) -> None:
+            self._page = page
+            self._sel = sel
+
+        @property
+        def first(self) -> "_FakeLoc":
+            return self
+
+        def filter(self, **_kwargs) -> "_FakeLoc":
+            return self
+
+        async def count(self) -> int:
+            if self._sel == 'input[type="file"]':
+                return 1
+            if self._page.uploaded and 'aria-label="Remove cut26_keyframe.jpg"' in self._sel:
+                return 1
+            return 0
+
+        async def click(self) -> None:
+            return None
+
+        async def set_input_files(self, _files: list[str]) -> None:
+            req = _FakeReq("POST", "https://push.clients6.google.com/upload/?upload_id=abc")
+            resp = _FakeResp(req, 200)
+            for fn in self._page.listeners.get("request", []):
+                fn(req)
+            for fn in self._page.listeners.get("response", []):
+                fn(resp)
+            self._page.uploaded = True
+
+    class _FakeUploadPage:
+        def __init__(self) -> None:
+            self.uploaded = False
+            self.listeners: dict[str, list] = {}
+
+        def on(self, ev: str, fn) -> None:
+            self.listeners.setdefault(ev, []).append(fn)
+
+        def remove_listener(self, ev: str, fn) -> None:
+            if ev in self.listeners and fn in self.listeners[ev]:
+                self.listeners[ev].remove(fn)
+
+        def locator(self, sel: str) -> _FakeLoc:
+            return _FakeLoc(self, sel)
+
+        async def wait_for_timeout(self, _ms: int) -> None:
+            return None
+
+    class _ZeroBtn:
+        async def count(self) -> int:
+            return 0
+
+    prov = GeminiWebProvider()
+    page = _FakeUploadPage()
+    # A native path for the OS running the test: the browser names the upload after the real
+    # file, so a Windows-style path is not a path on Linux/macOS (its "name" keeps the backslashes).
+    ref = str(Path("tmp") / "cut26_keyframe.jpg")
+    asyncio.run(prov._upload_ref_files(page, _ZeroBtn(), [ref]))
+    assert page.uploaded is True
+
+
+def test_response_js_and_bard_mode_menu_button_selectors() -> None:
+    assert '[data-test-id="model-response"]' in RESPONSE_JS
+
+    class _FakeLoc:
+        def __init__(self, page: "_FakeNewModePage", kind: str) -> None:
+            self._page = page
+            self._kind = kind
+
+        @property
+        def first(self) -> "_FakeLoc":
+            return self
+
+        def filter(self, **_kwargs) -> "_FakeLoc":
+            return self
+
+        async def count(self) -> int:
+            if self._kind == "picker":
+                return 1
+            if self._kind == "item":
+                return 1 if self._page.menu_open else 0
+            return 0
+
+        async def inner_text(self) -> str:
+            return self._page.mode_text
+
+        async def click(self) -> None:
+            if self._kind == "picker":
+                self._page.clicks += 1
+                self._page.menu_open = True
+            elif self._kind == "item":
+                self._page.mode_text = "Auto\nkeyboard_arrow_down"
+                self._page.menu_open = False
+
+    class _FakeNewModePage:
+        def __init__(self, mode_text: str) -> None:
+            self.mode_text = mode_text
+            self.menu_open = False
+            self.clicks = 0
+
+        def locator(self, sel: str) -> _FakeLoc:
+            if 'data-test-id="bard-mode-menu-button"' in sel:
+                return _FakeLoc(self, "picker")
+            if '[role="menu"] [role="menuitemradio"]' in sel:
+                return _FakeLoc(self, "item")
+            return _FakeLoc(self, "other")
+
+        async def wait_for_timeout(self, _ms: int) -> None:
+            return None
+
+    prov = GeminiWebProvider()
+    fake = _FakeNewModePage("Neon\nkeyboard_arrow_down")
+    asyncio.run(prov._ensure_model_mode(fake, "Auto"))
+    assert fake.mode_text == "Auto\nkeyboard_arrow_down"
+    assert fake.clicks == 1
+
+    # Already on Auto -> no click needed
+    fake_already = _FakeNewModePage("Auto\nkeyboard_arrow_down")
+    asyncio.run(prov._ensure_model_mode(fake_already, "Auto"))
+    assert fake_already.clicks == 0
+
+
+def test_wait_for_answer_ignores_sidebar_until_stopped_and_out_of_videos_quota() -> None:
+    class _StopLoc:
+        def __init__(self, count_val: int) -> None:
+            self._count_val = count_val
+
+        async def count(self) -> int:
+            return self._count_val
+
+    class _SidebarStopPage:
+        def __init__(self) -> None:
+            self._ready = {
+                "count": 1,
+                "text": "Your video is ready!",
+                "media": [{"kind": "video", "src": "https://example.com/v.mp4"}],
+            }
+
+        async def evaluate(self, _script: str) -> dict:
+            return self._ready
+
+        def locator(self, sel: str) -> _StopLoc:
+            # Simulates sidebar button aria-label="More options for ... until stopped."
+            # matching substring *="Stop" but NOT prefix ^="Stop".
+            if '*="Stop"' in sel:
+                return _StopLoc(1)
+            return _StopLoc(0)
+
+        async def wait_for_timeout(self, _ms: int) -> None:
+            return None
+
+    res = asyncio.run(
+        GeminiWebProvider._wait_for_answer(_SidebarStopPage(), 0, 10, expected_kind="video")
+    )
+    assert res["done"] is True
+    assert res["media"][0]["kind"] == "video"
+
+    assert GeminiWebProvider._classify_no_media_error(
+        "You're out of videos for now.", "video"
+    ) == (ErrorClass.QUOTA, "no")
+
 
 

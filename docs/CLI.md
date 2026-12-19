@@ -123,13 +123,14 @@ vf flow-image [OPTIONS]
 | Option | Description |
 | --- | --- |
 | `--prompt TEXT` | Image generation prompt.  [required] |
-| `--model TEXT` | Flow image model (flow:nano-pro, flow:nano2, flow:nano2-lite). |
+| `--model TEXT` | Flow image model (flow:nano3, flow:nano2, flow:nano2-lite, flow:nano-pro). |
 | `--aspect TEXT` | Aspect ratio (16:9, 9:16, 1:1, 4:3, 3:4). |
 | `--ref TEXT` | Reference image path (repeatable). |
 | `--out-file TEXT` | Optional destination path to copy the generated image. |
 | `--character-profile` | Generate a 4-panel character turnaround reference sheet. |
 | `--allow-fallback` | Allow fallback to other image backends if Flow fails. |
 | `--seed INTEGER` | Cache variation seed (0 shares default SHA-256 cache). |
+| `--project TEXT` | Existing Flow project ID to reuse (avoids creating a new scratch project; defaults to VF_FLOW_PROJECT). |
 | `--account TEXT` | Flow account profile name. |
 | `--json` | Emit machine-readable JSON to stdout. |
 | `--help` | Show this message and exit. |
