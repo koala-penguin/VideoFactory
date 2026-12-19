@@ -52,7 +52,9 @@ which `build` removes. Export a dual-language file one language at a time.
 
 For translation, `vf subtitle sheet film.ko.srt --translate` adds an empty `translation` column;
 the translator fills it in and `vf subtitle build film.ko.csv --column translation --lang en`
-makes the English file with the same timing (an empty cell is reported by row). To review two
+makes the English file with the same timing (an empty cell is reported by row). Run
+`vf subtitle check film.ko.csv --column translation` first to see which translated lines read
+too fast for the original timing. To review two
 languages side by side, `vf subtitle sheet film.ko.srt --with film.en.srt` fills the column from
 the English file. In a manifest, one sheet can feed both languages:
 `inputs: {subtitles: pair.csv, subtitles_top: pair.csv}` with `params: {sheet_column_top: translation}`.
@@ -82,6 +84,7 @@ Each line is wrapped and shown for its reading time:
 vf subtitle convert film.ko.srt                          # -> film.ko.ass
 vf subtitle convert film.ko.ass --out film.ko.srt --shift -1.5   # 1.5 s earlier
 vf subtitle convert film.ko.srt --max-cps 17             # warn about subtitles that read too fast
+vf subtitle convert subs --to vtt --out-dir web           # a whole folder, keeping subfolders
 ```
 
 ASS output takes `--width`/`--height` (the script's resolution, default 1920x1080) and `--font`. Font size and margins scale with the height.

@@ -379,11 +379,15 @@ vf subtitle check [OPTIONS] FILES...
 | `--min-duration FLOAT RANGE` | Shortest time on screen in seconds; 0 turns it off.  [default: 0.7; x>=0] |
 | `--video FILE` | Also flag cues that run past the end of this video. |
 | `--format [text\|json\|github]` | json: one report for all FILES; github: workflow-command annotations for GitHub Actions.  [default: text] |
+| `--column TEXT` | For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).  [default: text] |
 | `--help` | Show this message and exit. |
 
 ## `vf subtitle convert`
 
-Convert SOURCE between .srt and .ass, optionally shifting all cues in time.
+Convert SOURCE between .srt, .ass and .vtt, optionally shifting all cues in time.
+
+SOURCE may be a folder: every .srt/.ass/.vtt under it that isn't already in the --to format is
+converted, next to the original or under --out-dir with the same subfolders.
 
 ```text
 vf subtitle convert [OPTIONS] SOURCE
@@ -393,6 +397,8 @@ vf subtitle convert [OPTIONS] SOURCE
 | --- | --- |
 | `SOURCE` |  |
 | `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SOURCE with the other format's suffix. |
+| `--to [srt\|ass\|vtt]` | Output format by name; needed when SOURCE is a folder. |
+| `--out-dir DIRECTORY` | For a folder SOURCE: where to write (default: next to each file, keeping subfolders). |
 | `--shift FLOAT` | Move every cue by this many seconds (negative = earlier).  [default: 0.0] |
 | `--max-cps FLOAT RANGE` | Warn about cues read faster than this.  [x>0] |
 | `--lint` | Run the `vf subtitle check` limits on the result and write nothing if any fail. |

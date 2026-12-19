@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Folder conversion and translation checks**: `vf subtitle convert FOLDER --to vtt [--out-dir DIR]` converts every subtitle file under a folder (keeping subfolders, skipping files already in that format), and `--to` also names the format for a single file; `vf subtitle check SHEET --column translation` checks whether a translation reads in the original timing. 2 tests.
 - **`vf subtitle stats` for folders, README refresh**: `stats` takes folders like `check` and adds a total line (a `total` entry in JSON) for more than one file; the README's subtitle section now shows `check`, `mux`, sheets and the offline example. 1 test.
 - **`vf subtitle fix --in-place` and folder checks**: `fix --in-place` overwrites an `.srt`/`.vtt` and keeps `<file>.bak` (writes nothing when no cue changes; `.ass` is refused so its own styles survive); `vf subtitle check FOLDER` checks every `.srt`/`.ass`/`.vtt` under it; `docs/SUBTITLES.md` has a ready-to-copy GitHub Actions workflow that annotates pull requests. 2 tests.
 - **`video.subtitle` `params.fix` and line-precise annotations**: `fix: true` (or `{gap, min_duration, max_cps}`) runs `fix_cues` on each language before lint and burn; `vf subtitle check --format github|json` now names the cue's line (timing line in .srt/.vtt, `Dialogue:` line in .ass), only when the file's cue lines match the parsed cues one to one. 5 tests.

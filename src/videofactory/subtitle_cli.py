@@ -186,9 +186,13 @@ def subtitle_build(
 
 
 @subtitle.command("convert")
-@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("source", type=click.Path(exists=True, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
               help="Output file (.srt, .ass or .vtt). Defaults to SOURCE with the other format's suffix.")
+@click.option("--to", "to_fmt", type=click.Choice(["srt", "ass", "vtt"]), default=None,
+              help="Output format by name; needed when SOURCE is a folder.")
+@click.option("--out-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="For a folder SOURCE: where to write (default: next to each file, keeping subfolders).")
 @click.option("--shift", default=0.0, show_default=True, type=float, help="Move every cue by this many seconds (negative = earlier).")
 @click.option("--max-cps", default=None, type=click.FloatRange(min=0, min_open=True), help="Warn about cues read faster than this.")
 @click.option("--lint", is_flag=True,
@@ -197,6 +201,8 @@ def subtitle_build(
 def subtitle_convert(
     source: Path,
     out_file: Path | None,
+    to_fmt: str | None,
+    out_dir: Path | None,
     shift: float,
     max_cps: float | None,
     lint: bool,
@@ -204,9 +210,44 @@ def subtitle_convert(
     height: int,
     font: str,
 ) -> None:
-    """Convert SOURCE between .srt and .ass, optionally shifting all cues in time."""
+    """Convert SOURCE between .srt, .ass and .vtt, optionally shifting all cues in time.
+
+    SOURCE may be a folder: every .srt/.ass/.vtt under it that isn't already in the --to format is
+    converted, next to the original or under --out-dir with the same subfolders.
+    """
     if not math.isfinite(shift):
         raise click.BadParameter("must be a finite number of seconds", param_hint="--shift")
+    if source.is_dir():
+        if to_fmt is None:
+            raise click.BadParameter("say which format to write, e.g. --to vtt", param_hint="--to")
+        if out_file is not None:
+            raise click.BadParameter("use --out-dir for a folder", param_hint="--out")
+        done = 0
+        for path in _expand_folders((source,)):
+            if path.suffix.lower() == f".{to_fmt}":
+                continue
+            rel = path.relative_to(source).with_suffix(f".{to_fmt}")
+            target = (out_dir / rel) if out_dir is not None else path.with_suffix(f".{to_fmt}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            cues = _read_or_fail(path)
+            if shift:
+                cues = shift_cues(cues, shift)
+            if lint:
+                problems = lint_cues(cues)
+                for problem in problems:
+                    click.echo(f"{path}: {problem}", err=True)
+                if problems:
+                    raise click.ClickException(f"{path}: {len(problems)} lint problem(s); stopped before writing it")
+            _write(cues, target, to_fmt, width, height, font, max_cps=max_cps)
+            done += 1
+        click.echo(f"Converted {done} file(s) to .{to_fmt}")
+        return
+    if out_dir is not None:
+        raise click.BadParameter("--out-dir is for a folder SOURCE; use --out", param_hint="--out-dir")
+    if out_file is None and to_fmt is not None:
+        out_file = source.with_suffix(f".{to_fmt}")
+    elif out_file is not None and to_fmt is not None and out_file.suffix.lower() != f".{to_fmt}":
+        raise click.BadParameter(f"output {out_file.name} does not end in .{to_fmt}", param_hint="--out")
     try:
         cues = read_subtitles(source)
     except (SubtitleError, UnicodeDecodeError) as exc:
@@ -245,9 +286,11 @@ def subtitle_convert(
 @click.option("--format", "out_format", type=click.Choice(["text", "json", "github"]), default="text",
               show_default=True,
               help="json: one report for all FILES; github: workflow-command annotations for GitHub Actions.")
+@click.option("--column", default="text", show_default=True,
+              help="For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).")
 def subtitle_check(
     files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float,
-    video: Path | None, out_format: str,
+    video: Path | None, out_format: str, column: str,
 ) -> None:
     """Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
 
@@ -265,7 +308,11 @@ def subtitle_check(
     report: list[dict[str, object]] = []
     for path in files:
         try:
-            cues = read_subtitles(path)
+            delimiter = SHEET_SUFFIXES.get(path.suffix.lower())
+            if delimiter is not None:
+                cues = parse_sheet(path.read_text(encoding="utf-8-sig"), delimiter, column)
+            else:
+                cues = read_subtitles(path)
         except (SubtitleError, UnicodeDecodeError) as exc:
             _report_problems(out_format, report, path, [], [f"error: {exc}"], 0)
             failed += 1

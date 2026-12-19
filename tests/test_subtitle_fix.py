@@ -238,3 +238,48 @@ def test_stats_reads_folders_and_adds_a_total(tmp_path: Path) -> None:
     }
     single = json.loads(runner.invoke(main, ["subtitle", "stats", "--json", str(subs / "ep1.srt")]).output)
     assert "total" not in single
+
+
+def test_convert_a_folder_with_to_and_out_dir(tmp_path: Path) -> None:
+    subs = tmp_path / "subs"
+    (subs / "ep2").mkdir(parents=True)
+    (subs / "ep1.srt").write_text("1\n00:00:00,000 --> 00:00:02,000\nHello.\n", encoding="utf-8")
+    (subs / "ep2" / "ep2.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nBye.\n", encoding="utf-8")
+    (subs / "ep3.vtt").write_text("WEBVTT\n\n00:00.000 --> 00:01.000\nAlready vtt\n", encoding="utf-8")
+    runner = CliRunner()
+
+    result = runner.invoke(main, ["subtitle", "convert", str(subs), "--to", "vtt", "--out-dir", str(tmp_path / "web")])
+    assert result.exit_code == 0, result.output
+    assert "Converted 2 file(s) to .vtt" in result.output
+    assert [c.text for c in read_subtitles(tmp_path / "web" / "ep2" / "ep2.vtt")] == ["Bye."]
+    assert not (tmp_path / "web" / "ep3.vtt").exists()  # already in the target format
+
+    result = runner.invoke(main, ["subtitle", "convert", str(subs), "--to", "ass", "--shift", "1"])
+    assert result.exit_code == 0, result.output
+    assert read_subtitles(subs / "ep1.ass")[0].start == 1.0 and (subs / "ep3.ass").is_file()
+
+    for args, message in (
+        ([str(subs)], "--to vtt"),
+        ([str(subs), "--to", "srt", "--out", str(tmp_path / "x.srt")], "use --out-dir"),
+        ([str(subs / "ep1.srt"), "--out-dir", str(tmp_path / "o")], "--out-dir is for a folder"),
+        ([str(subs / "ep1.srt"), "--to", "vtt", "--out", str(tmp_path / "x.srt")], "does not end in .vtt"),
+    ):
+        bad = runner.invoke(main, ["subtitle", "convert", *args])
+        assert bad.exit_code != 0 and message in bad.output, bad.output
+
+    single = runner.invoke(main, ["subtitle", "convert", str(subs / "ep1.srt"), "--to", "vtt"])
+    assert single.exit_code == 0 and (subs / "ep1.vtt").is_file()
+
+
+def test_check_a_translation_column(tmp_path: Path) -> None:
+    sheet = tmp_path / "pair.csv"
+    sheet.write_text(
+        "start,hold,kind,text,translation\n0,1.5,line,안녕하세요.,Hello there everyone and welcome to the show.\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+    assert runner.invoke(main, ["subtitle", "check", str(sheet)]).exit_code == 0
+    result = runner.invoke(main, ["subtitle", "check", str(sheet), "--column", "translation"])
+    assert result.exit_code == 1 and "Cue 1 reads at" in result.output
+    missing = runner.invoke(main, ["subtitle", "check", str(sheet), "--column", "french"])
+    assert missing.exit_code == 1 and "needs a 'french' column" in missing.output
