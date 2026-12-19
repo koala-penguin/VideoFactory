@@ -25,6 +25,25 @@ One subtitle per line, in any language (UTF-8). Lines that start with `#` are co
 | `@pause 1.5` | Leave 1.5 seconds with no subtitle before the next line. |
 | `@hold 4` | Show the next line for exactly 4 seconds instead of its reading time, e.g. for a line spoken slowly. |
 
+A line that should begin with `#` or `@` as text gets a backslash in front: `\#1 in the charts`, `\@home`.
+
+### Or keep the dialogue in a spreadsheet
+
+`vf subtitle build` also reads a `.csv` or `.tsv` dialogue sheet (save it from Excel, Numbers or
+Google Sheets). The header row needs a `text` column; `start`, `hold` and `kind` are optional, and
+any other column, such as `speaker` or `notes`, is ignored:
+
+| speaker | text | start | hold | kind |
+| --- | --- | --- | --- | --- |
+| | Seoul, 2049 | | 4 | title |
+| Mina | 비가 그친 뒤에도 도시는 잠들지 않았다. | | | |
+| Jun | 오늘 밤, 모든 것이 바뀐다. | 3.2 | 2.5 | |
+
+`start` jumps to that time (like `@at`), `hold` keeps the line on screen that long (like `@hold`;
+for a title, its duration) and `kind: title` makes a location title. Errors name the sheet row,
+e.g. `Row 4: @at 1 is before the previous subtitle ends (6.000s)`. A `video.subtitle` step takes
+a sheet as `inputs.subtitles` too.
+
 ## 2. Build subtitles
 
 ```bash
@@ -169,4 +188,4 @@ write_subtitles(cues, "film.ko.ass", width=1920, height=1080, font="Malgun Gothi
 burn_subtitles("final.mp4", "film.ko.ass", "final.ko.mp4", font="Malgun Gothic")
 ```
 
-Other helpers: `auto_time`, `wrap_text`, `text_width`, `location_title`, `shift_cues`, `validate_cues`, `parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`.
+Other helpers: `parse_sheet` / `sheet_to_script` (dialogue sheets), `auto_time`, `wrap_text`, `text_width`, `location_title`, `shift_cues`, `validate_cues`, `parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`.

@@ -24,11 +24,13 @@ from .subtitles import (
     DEFAULT_MAX_WIDTH,
     LINT_DEFAULTS,
     Cue,
+    SHEET_SUFFIXES,
     SUBTITLE_SUFFIXES,
     SubtitleError,
     lint_cues,
     merge_dual,
     parse_script,
+    parse_sheet,
     parse_time,
     read_subtitles,
     retime_cues,
@@ -137,7 +139,11 @@ def subtitle_build(
 
     One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
     '@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title; '@pause 1.5' leaves
-    a silent gap; '@hold 4' shows the next line for exactly 4 seconds.
+    a silent gap; '@hold 4' shows the next line for exactly 4 seconds. Start a line with '\\#' or
+    '\\@' to show a literal '#' or '@'.
+
+    A .csv or .tsv SCRIPT is read as a dialogue sheet: a header row with a 'text' column and
+    optional 'start', 'hold' and 'kind' (line or title) columns; other columns are ignored.
     """
     fmt = _format_of(out_file, fmt, "srt")
     out = out_file or default_output_path(script, fmt, lang)
@@ -149,11 +155,13 @@ def subtitle_build(
         text = script.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as exc:
         raise click.ClickException(f"{script}: not UTF-8 text ({exc.reason})") from exc
+    options: dict[str, float] = {
+        "start": start, "title_duration": title_duration, "cps": cps, "min_duration": min_duration,
+        "max_duration": max_duration, "gap": gap, "max_width": max_width, "max_lines": max_lines,
+    }
+    delimiter = SHEET_SUFFIXES.get(script.suffix.lower())
     try:
-        cues = parse_script(
-            text, start=start, title_duration=title_duration, cps=cps, min_duration=min_duration,
-            max_duration=max_duration, gap=gap, max_width=max_width, max_lines=max_lines,
-        )
+        cues = parse_script(text, **options) if delimiter is None else parse_sheet(text, delimiter, **options)
     except SubtitleError as exc:
         raise click.ClickException(f"{script}: {exc}") from exc
     if not cues:

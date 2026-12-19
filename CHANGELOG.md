@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Dialogue sheets and literal `#`/`@` lines**: `vf subtitle build` and the `video.subtitle` step (`inputs.subtitles`) read a `.csv`/`.tsv` sheet with a `text` column and optional `start`, `hold` and `kind` (`line`/`title`) columns, ignoring the rest (e.g. `speaker`, `notes`), so writers can keep dialogue in a spreadsheet; errors name the sheet row. Scripts can show a line that starts with `#` or `@` by writing `\#` / `\@`. A missing subtitle file in a step now fails before FFmpeg as `PRE_SUBMIT`. 15 tests.
+- **Soft dual-language example (`examples/hello_soft_subtitles.yaml`)**: Korean and English subtitles as selectable MKV tracks, FFmpeg only (no libass); validated in CI with the other examples and run end to end in tests.
 - **No-Login Offline Demo (`examples/hello_offline.yaml`)**:
   - Renders an 8-second 1280x720 MP4 with 48 kHz stereo audio end to end using only FFmpeg and Pillow: no browser logins, no cloud credits, no GPU and no network. Run it with `vf --workspace ./local/hello run examples/hello_offline.yaml`.
   - New built-in local step types `image.synthetic` (`local:pillow-synth`, text-free gradient cards) and `video.synthetic` (`local:ffmpeg-synth`, allowlisted lavfi test patterns with an optional sine tone), registered in both `cloud_first_routing` and `local_first_routing`. All parameters are validated before they reach FFmpeg and fail as `PRE_SUBMIT` with `charged="no"`.

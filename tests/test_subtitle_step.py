@@ -229,3 +229,63 @@ def test_soft_mode_adds_tracks_instead_of_burning(tmp_path: Path) -> None:
     assert [t["codec"] for t in subtitle_tracks(video)] == ["ass", "ass"]
     assert sorted(c.style for c in read_subtitles(sidecar)) == ["Default", "Title", "Top"]
     assert not list((tmp_path / "outputs" / "local").glob("*.track*.ass"))
+
+
+SOFT_EXAMPLE = EXAMPLE.with_name("hello_soft_subtitles.yaml")
+needs_ffmpeg = pytest.mark.skipif(
+    not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="FFmpeg is not installed"
+)
+
+
+def test_sheet_and_missing_file_errors_fail_before_ffmpeg(tmp_path: Path) -> None:
+    sheet = tmp_path / "lines.csv"
+    sheet.write_text("text,start\nA,5\nB,1\n", encoding="utf-8")
+    for subs, reason in ((sheet, "bad subtitles: Row 3: @at 1"), (tmp_path / "gone.srt", "bad subtitles")):
+        step = StepSpec(
+            step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+            model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4", "subtitles": str(subs)}, params={},
+        )
+        with pytest.raises(ProviderError, match=reason) as info:
+            Orchestrator._run_subtitle_step(step, tmp_path)
+        assert info.value.error_class == ErrorClass.PRE_SUBMIT
+
+
+@needs_ffmpeg
+def test_soft_example_adds_korean_and_english_tracks(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import subtitle_tracks
+
+    raw = yaml.safe_load(SOFT_EXAMPLE.read_text(encoding="utf-8"))
+    raw["steps"][0]["params"].update(width=320, height=180, duration=6)
+    manifest_path = tmp_path / "soft.yaml"
+    manifest_path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    video, sidecar = outputs["subtitled"]
+    assert video.suffix == ".mkv"
+    assert [t["language"] for t in subtitle_tracks(video)] == ["kor", "eng"]
+    assert "Tonight, everything changes." in {c.text for c in read_subtitles(sidecar)}
+
+
+@needs_burn
+def test_subtitle_step_reads_a_dialogue_sheet(tmp_path: Path) -> None:
+    sheet = tmp_path / "lines.tsv"
+    sheet.write_text("speaker\ttext\tstart\nMina\tHello.\t0.5\nJun\t#1 fan\t\n", encoding="utf-8")
+    manifest_path = tmp_path / "m.yaml"
+    manifest_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "sheet_subs",
+                "steps": [
+                    {"name": "clip", "type": "video.synthetic", "backend": "local",
+                     "params": {"duration": 3, "width": 320, "height": 180}},
+                    {"name": "subs", "type": "video.subtitle", "backend": "local",
+                     "inputs": {"video": "step:clip", "subtitles": str(sheet)}, "params": {"preset": "ultrafast"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    cues = read_subtitles(outputs["subs"][1])
+    assert [c.text for c in cues] == ["Hello.", "#1 fan"] and cues[0].start == 0.5

@@ -11,12 +11,15 @@ SRT (which has no styling) writes them as plain cues.
 
 from __future__ import annotations
 
+import csv
+import io
 import math
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 DEFAULT_STYLE = "Default"
 TITLE_STYLE = "Title"
@@ -270,6 +273,9 @@ def parse_script(
     - ``@pause 1.5`` leaves 1.5 s of silence (no subtitle) before the next line.
     - ``@hold 4`` shows the next line for exactly 4 s instead of its reading time (each cue, if
       the line is long enough to split).
+
+    A line that should start with ``#`` or ``@`` as text is written with a backslash in front:
+    ``\\#1 in the charts`` or ``\\@home``.
     """
     gap = float(timing.get("gap", 0.12))
     if title_duration <= 0 or not math.isfinite(title_duration):
@@ -296,9 +302,12 @@ def parse_script(
     text = text.lstrip("\ufeff")
     for line_no, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        if not line or line.startswith("#"):
+        escaped = len(line) > 1 and line[0] == "\\" and line[1] in "#@\\"
+        if escaped:
+            line = line[1:]  # "\#1 hit" and "\@home" are subtitle text, not a comment or directive
+        elif not line or line.startswith("#"):
             continue
-        if not line.startswith("@"):
+        if escaped or not line.startswith("@"):
             if hold is None:
                 pending.append(line)
             else:
@@ -343,6 +352,78 @@ def parse_script(
     if hold is not None:
         raise SubtitleError("@hold must be followed by a subtitle line")
     return cues
+
+
+
+SHEET_SUFFIXES = {".csv": ",", ".tsv": "\t"}
+_SHEET_KINDS = ("line", "title")
+_LINE_REF = re.compile(r"^Line (\d+)")
+
+
+def sheet_to_script(text: str, delimiter: str = ",") -> tuple[str, dict[int, int]]:
+    """Turn a dialogue sheet (CSV/TSV with a header row) into script text for :func:`parse_script`.
+
+    Columns, matched case-insensitively: ``text`` (required), ``start`` (jump to that time, like
+    ``@at``), ``hold`` (seconds on screen, like ``@hold``; for a title, its duration) and ``kind``
+    (``line`` or ``title``). Other columns, such as ``speaker`` or ``notes``, are ignored, so a
+    writer's sheet works as is. Blank rows are skipped. Returns the script and a map from script
+    line number to sheet row number (the header is row 1), for error messages.
+    """
+    rows = csv.reader(io.StringIO(text.lstrip("\ufeff"), newline=""), delimiter=delimiter)
+    header = next(rows, None)
+    if header is None:
+        raise SubtitleError("the sheet is empty; it needs a header row with a 'text' column")
+    names = [h.strip().lower() for h in header]
+    if "text" not in names:
+        raise SubtitleError(f"the sheet needs a 'text' column (found: {', '.join(h for h in names if h) or 'none'})")
+    col = {name: names.index(name) for name in ("text", "start", "hold", "kind") if name in names}
+
+    lines: list[str] = []
+    row_of: dict[int, int] = {}
+
+    def emit(line: str, row: int) -> None:
+        lines.append(line)
+        row_of[len(lines)] = row
+
+    for row_no, row in enumerate(rows, start=2):
+        cells = {name: (row[i].strip() if i < len(row) else "") for name, i in col.items()}
+        body = " ".join(cells["text"].split())  # one subtitle per row; the line breaker re-wraps it
+        if not any(cell.strip() for cell in row):
+            continue
+        if not body:
+            raise SubtitleError(f"Row {row_no}: the text cell is empty")
+        kind = (cells.get("kind") or "line").lower()
+        if kind not in _SHEET_KINDS:
+            raise SubtitleError(f"Row {row_no}: kind must be 'line' or 'title', not {cells['kind']!r}")
+        for key in ("start", "hold"):
+            if cells.get(key):
+                try:
+                    seconds = parse_time(cells[key])
+                except SubtitleError as exc:
+                    raise SubtitleError(f"Row {row_no}: {key}: {exc}") from None
+                cells[key] = f"{seconds:g}"
+        if cells.get("start"):
+            emit(f"@at {cells['start']}", row_no)
+        if kind == "title":
+            emit(f"@title({cells['hold']}) {body}" if cells.get("hold") else f"@title {body}", row_no)
+            continue
+        if cells.get("hold"):
+            emit(f"@hold {cells['hold']}", row_no)
+        emit("\\" + body if body[0] in "#@\\" else body, row_no)
+    return "\n".join(lines), row_of
+
+
+def parse_sheet(text: str, delimiter: str = ",", **options: Any) -> list[Cue]:
+    """Timed cues from a dialogue sheet (see :func:`sheet_to_script`); errors name the sheet row."""
+    script, row_of = sheet_to_script(text, delimiter)
+    try:
+        return parse_script(script, **options)
+    except SubtitleError as exc:
+        message = str(exc)
+        match = _LINE_REF.match(message)
+        if match and int(match.group(1)) in row_of:
+            raise SubtitleError(f"Row {row_of[int(match.group(1))]}{message[match.end():]}") from None
+        raise
 
 
 def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:

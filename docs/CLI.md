@@ -304,7 +304,11 @@ Time a plain-text SCRIPT by reading speed.
 
 One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
 '@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title; '@pause 1.5' leaves
-a silent gap; '@hold 4' shows the next line for exactly 4 seconds.
+a silent gap; '@hold 4' shows the next line for exactly 4 seconds. Start a line with '\#' or
+'\@' to show a literal '#' or '@'.
+
+A .csv or .tsv SCRIPT is read as a dialogue sheet: a header row with a 'text' column and
+optional 'start', 'hold' and 'kind' (line or title) columns; other columns are ignored.
 
 ```text
 vf subtitle build [OPTIONS] SCRIPT

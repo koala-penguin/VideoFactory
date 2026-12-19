@@ -888,8 +888,8 @@ class Orchestrator:
     def _run_subtitle_step(step: StepSpec, out_dir: Path) -> list[Path]:
         """Burn subtitles into ``inputs.video``; returns the MP4 and a sidecar SRT of the cues.
 
-        Subtitles come from ``inputs.subtitles`` (an .srt/.ass file or ``step:`` output) or from an
-        inline ``params.script`` written like a ``vf subtitle build`` script (one line per
+        Subtitles come from ``inputs.subtitles`` (an .srt/.ass/.vtt file, a .csv/.tsv dialogue sheet
+        or a ``step:`` output) or from an inline ``params.script`` written like a ``vf subtitle build`` script (one line per
         subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. An optional second
         language (``inputs.subtitles_top`` or ``params.script_top``) is shown top-centre.
         ``params.mode: soft`` adds selectable MKV tracks (``params.lang``/``lang_top``) instead of
@@ -899,10 +899,12 @@ class Orchestrator:
         """
         from .subtitle_burn import BurnError, burn_subtitles, iso639_2, mux_subtitles
         from .subtitles import (
+            SHEET_SUFFIXES,
             SubtitleError,
             lint_cues,
             merge_dual,
             parse_script,
+            parse_sheet,
             read_subtitles,
             write_subtitles,
         )
@@ -937,10 +939,20 @@ class Orchestrator:
                         title_duration=float(p.get("title_duration", 3.0)),
                         **timing,
                     )
-                if not isinstance(subs_in, str) or Path(subs_in).suffix.lower() not in (".srt", ".ass", ".vtt"):
-                    raise _bad(f"inputs.{subs_key} must be an .srt, .ass or .vtt file")
+                suffix = Path(subs_in).suffix.lower() if isinstance(subs_in, str) else ""
+                if suffix in SHEET_SUFFIXES:
+                    timing = {k: p[k] for k in timing_keys if k in p}
+                    return parse_sheet(
+                        Path(subs_in).read_text(encoding="utf-8-sig"),
+                        SHEET_SUFFIXES[suffix],
+                        start=float(p.get("start", 0.0)),
+                        title_duration=float(p.get("title_duration", 3.0)),
+                        **timing,
+                    )
+                if suffix not in (".srt", ".ass", ".vtt"):
+                    raise _bad(f"inputs.{subs_key} must be an .srt, .ass or .vtt file, or a .csv/.tsv dialogue sheet")
                 return read_subtitles(Path(subs_in))
-            except (SubtitleError, TypeError, ValueError, UnicodeDecodeError) as exc:
+            except (SubtitleError, TypeError, ValueError, OSError) as exc:
                 if isinstance(exc, ProviderError):
                     raise
                 raise _bad(f"bad {label}: {exc}") from exc
