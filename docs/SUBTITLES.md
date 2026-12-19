@@ -62,6 +62,19 @@ vf subtitle check film.ko.srt --max-cps 17 --min-duration 0   # stricter speed, 
 
 `vf subtitle build --lint` runs the same limits on new subtitles and writes nothing if any fail.
 
+### Fix sync and re-time after translating
+
+```bash
+vf subtitle sync film.ko.srt --at 10=11.5                     # everything 1.5 s later -> film.ko.synced.srt
+vf subtitle sync film.ko.srt --at 0:10=0:10.4 --at 1:40=1:44.5  # also fixes drift (e.g. 25 vs 23.976 fps)
+vf subtitle retime film.ko.srt --cps 15                       # keep starts, reset ends by reading speed
+```
+
+`sync` takes one or two `NOW=SHOULD` points: where a subtitle starts now and where it should
+start. Pick one line near the start and one near the end. `retime` keeps every start (the sync
+points) and sets each end by the new text's reading time, never running into the next subtitle;
+location titles keep their timing.
+
 ## 4. Burn into the video
 
 ```bash

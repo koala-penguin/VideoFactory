@@ -356,6 +356,80 @@ def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:
     return shifted
 
 
+def parse_time(value: str) -> float:
+    """``12.5``, ``1:02.5`` or ``0:01:02.5`` -> seconds (also accepts SRT ``00:01:02,500``)."""
+    text = value.strip().replace(",", ".")
+    try:
+        return _parse_clock(text, 0)
+    except SubtitleError:
+        raise SubtitleError(f"invalid time {value!r} (use 12.5, 1:02.5 or 0:01:02.5)") from None
+
+
+def stretch_cues(cues: Iterable[Cue], first: tuple[float, float], second: tuple[float, float]) -> list[Cue]:
+    """Re-map cue times linearly so ``first[0] -> first[1]`` and ``second[0] -> second[1]``.
+
+    Fixes subtitles that drift against a video (a different frame rate or an edit that changed
+    the pace): pick one line near the start and one near the end, and give where each subtitle
+    is now and where it should be. Cues pushed before 0 are clipped or dropped like
+    :func:`shift_cues`.
+    """
+    (a_old, a_new), (b_old, b_new) = first, second
+    values = (a_old, a_new, b_old, b_new)
+    if not all(math.isfinite(v) for v in values):
+        raise SubtitleError("sync points must be finite times")
+    if b_old == a_old:
+        raise SubtitleError("the two sync points need different source times")
+    scale = (b_new - a_new) / (b_old - a_old)
+    if scale <= 0:
+        raise SubtitleError("the sync points would reverse the subtitle order")
+    if not 0.5 <= scale <= 2.0:
+        raise SubtitleError(f"the sync points change the speed by x{scale:.3f}; check them (allowed x0.5 to x2)")
+    out: list[Cue] = []
+    for cue in cues:
+        start = max(0.0, round(a_new + (cue.start - a_old) * scale, 3))
+        end = round(a_new + (cue.end - a_old) * scale, 3)
+        if end > start:
+            out.append(replace(cue, start=start, end=end))
+    return out
+
+
+def retime_cues(
+    cues: Iterable[Cue],
+    *,
+    cps: float = DEFAULT_CPS,
+    min_duration: float = 1.0,
+    max_duration: float = 7.0,
+    gap: float = 0.12,
+) -> list[Cue]:
+    """Keep every cue's start (its sync point) and reset its end by reading speed.
+
+    Useful after translating: the new text may need more or less time than the original. An end
+    never runs into the next cue of the same style (it stops ``gap`` seconds before it), and
+    location titles keep their timing.
+    """
+    for name, val in (("cps", cps), ("min_duration", min_duration), ("max_duration", max_duration)):
+        if not math.isfinite(val) or val <= 0:
+            raise SubtitleError(f"{name} must be a positive number")
+    if not math.isfinite(gap) or gap < 0 or min_duration > max_duration:
+        raise SubtitleError("gap must be 0 or more and min_duration at most max_duration")
+    ordered = sorted(cues, key=lambda c: (c.start, c.end))
+    out: list[Cue] = []
+    for i, cue in enumerate(ordered):
+        if cue.style == "Title":
+            out.append(cue)
+            continue
+        want = min(max_duration, max(min_duration, _reading_units(cue.text) / cps))
+        end = cue.start + want
+        nxt = next((c for c in ordered[i + 1 :] if c.style == cue.style), None)
+        if nxt is not None:
+            end = min(end, nxt.start - gap)
+        end = round(end, 3)
+        if end <= cue.start:  # the next cue starts too soon to fit a gap: keep the original end
+            end = min(cue.end, nxt.start) if nxt is not None else cue.end
+        out.append(replace(cue, end=end))
+    return out
+
+
 LINT_DEFAULTS: dict[str, float] = {"max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7}
 
 

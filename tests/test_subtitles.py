@@ -429,3 +429,63 @@ def test_script_pause_and_hold() -> None:
 def test_script_pause_and_hold_errors(script: str, message: str) -> None:
     with pytest.raises(SubtitleError, match=re.escape(message) if message.startswith(("Line", "use")) else message):
         parse_script(script)
+
+
+def test_parse_time_accepts_clock_and_srt_forms() -> None:
+    from videofactory.subtitles import parse_time
+
+    assert parse_time("12.5") == 12.5 and parse_time("1:02.5") == 62.5 and parse_time("00:01:02,500") == 62.5
+    with pytest.raises(SubtitleError, match="invalid time"):
+        parse_time("1:75")
+
+
+def test_stretch_cues_fixes_drift_between_two_sync_points() -> None:
+    from videofactory.subtitles import stretch_cues
+
+    cues = [Cue(10.0, 12.0, "a"), Cue(55.0, 57.0, "mid"), Cue(100.0, 102.0, "b")]
+    out = stretch_cues(cues, (10.0, 10.4), (100.0, 104.5))
+    assert [(c.start, c.text) for c in out] == [(10.4, "a"), (57.45, "mid"), (104.5, "b")]
+    assert out[0].end == pytest.approx(12.491, abs=1e-3)
+    # 25 fps subtitles on a 23.976 fps video: everything later by 25/23.976.
+    film = stretch_cues([Cue(0.0, 1.0, "x"), Cue(600.0, 601.0, "y")], (0.0, 0.0), (600.0, 600.0 * 25 / 23.976))
+    assert film[1].start == pytest.approx(625.626, abs=1e-3)
+    # Cues pushed before 0 are clipped or dropped.
+    early = stretch_cues([Cue(0.5, 1.0, "gone"), Cue(1.0, 3.0, "clipped")], (2.0, 0.0), (10.0, 8.0))
+    assert [(c.start, c.end, c.text) for c in early] == [(0.0, 1.0, "clipped")]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "message"),
+    [
+        ((10.0, 10.0), (10.0, 12.0), "different source times"),
+        ((10.0, 20.0), (20.0, 15.0), "reverse"),
+        ((0.0, 0.0), (10.0, 30.0), "x3.000"),
+        ((0.0, float("nan")), (10.0, 10.0), "finite"),
+    ],
+)
+def test_stretch_cues_rejects_bad_sync_points(first, second, message) -> None:
+    from videofactory.subtitles import stretch_cues
+
+    with pytest.raises(SubtitleError, match=message):
+        stretch_cues([Cue(1.0, 2.0, "a")], first, second)
+
+
+def test_retime_cues_keeps_starts_and_never_overlaps() -> None:
+    from videofactory.subtitles import retime_cues
+
+    title = location_title("서울", 0.0, 3.0)
+    cues = [
+        Cue(0.0, 5.0, "짧다"),
+        Cue(5.05, 6.0, "이 문장은 꽤 길어서 읽는 데 시간이 조금 더 걸립니다"),
+        Cue(7.0, 7.5, "next"),
+        title,
+    ]
+    out = retime_cues(cues)
+    by_text = {c.text: c for c in out}
+    assert by_text["짧다"].end == 1.0  # min duration
+    assert by_text["이 문장은 꽤 길어서 읽는 데 시간이 조금 더 걸립니다"].end == 6.88  # stops 0.12 s before "next"
+    assert by_text["next"].start == 7.0 and by_text["서울"] == title
+    assert [c.start for c in out] == sorted(c.start for c in cues)
+    assert validate_cues(out) == []
+    with pytest.raises(SubtitleError, match="cps"):
+        retime_cues(cues, cps=0)

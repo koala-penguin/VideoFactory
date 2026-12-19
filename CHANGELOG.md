@@ -145,6 +145,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   long), with line-numbered errors; `vf validate --json` prints one result per manifest (path, ok,
   name, step count, problems). 9 tests.
 
+- **`vf subtitle sync` and `vf subtitle retime`**: `sync` shifts subtitles with one
+  `--at NOW=SHOULD` point or fixes drift with two (a linear time map, e.g. 25 vs 23.976 fps,
+  limited to x0.5 to x2); `retime` keeps every start and resets each end by reading speed after a
+  translation, never overlapping the next subtitle. New `parse_time()`, `stretch_cues()` and
+  `retime_cues()`. 10 tests.
+
 ### Changed & Fixed
 - **Fix red CI on `main` (Ubuntu only) after 5a900d5**: `test_upload_ref_files_detects_filename_remove_button` passed a Windows path, which is not a path on Linux/macOS, so the Gemini Web upload file name never matched; the test now uses a native path. `docs/CLI.md` regenerated with the indentation-free renderer.
 - **Fix red CI on `main` after #9**: `docs/CLI.md` freshness test failed on Python 3.11 and 3.12 because those versions keep docstring indentation in click's help text (3.13 strips it); the generator now runs `inspect.cleandoc`, so the page is identical on every supported Python. Lint limits that are NaN or infinite are rejected with a clear error (review note on #9) instead of slipping past the check or raising `OverflowError`. 7 tests.

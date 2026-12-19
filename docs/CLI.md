@@ -388,6 +388,45 @@ vf subtitle convert [OPTIONS] SOURCE
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
 | `--help` | Show this message and exit. |
 
+## `vf subtitle retime`
+
+Keep each subtitle's start and reset its end by reading speed, e.g. after translating.
+
+```text
+vf subtitle retime [OPTIONS] SOURCE
+```
+
+| Option | Description |
+| --- | --- |
+| `SOURCE` |  |
+| `--out FILE` | Output file (.srt or .ass). Defaults to SOURCE with .retimed before the suffix. |
+| `--cps FLOAT RANGE` | Reading speed in columns/second (a wide CJK character counts as 2).  [default: 17.0; x>0] |
+| `--min-duration FLOAT RANGE` | [default: 1.0; x>0] |
+| `--max-duration FLOAT RANGE` | [default: 7.0; x>0] |
+| `--gap FLOAT RANGE` | [default: 0.12; x>=0] |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle sync`
+
+Fix subtitles that are early, late or drifting against the video.
+
+```text
+vf subtitle sync [OPTIONS] SOURCE
+```
+
+| Option | Description |
+| --- | --- |
+| `SOURCE` |  |
+| `--at NOW=SHOULD` | A sync point: a subtitle that starts at NOW should start at SHOULD (e.g. 1:02.5=1:03.1). One point shifts everything; two (near the start and near the end) also fix drift.  [required] |
+| `--out FILE` | Output file (.srt or .ass). Defaults to SOURCE with .synced before the suffix. |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
 ## `vf validate`
 
 Check MANIFESTS (fields, step types, models, routing, dependencies) without running anything.

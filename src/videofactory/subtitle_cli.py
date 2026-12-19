@@ -17,8 +17,11 @@ from .subtitles import (
     SubtitleError,
     lint_cues,
     parse_script,
+    parse_time,
     read_subtitles,
+    retime_cues,
     shift_cues,
+    stretch_cues,
     validate_cues,
     write_subtitles,
 )
@@ -237,6 +240,80 @@ def subtitle_check(
             click.echo(f"{path}: OK ({len(cues)} cues)")
     if failed:
         raise SystemExit(1)
+
+
+def _derived_output(source: Path, out_file: Path | None, tag: str) -> tuple[Path, str]:
+    out = out_file or source.with_name(f"{source.stem}.{tag}{source.suffix}")
+    fmt = out.suffix.lower()[1:]
+    if fmt not in ("srt", "ass"):
+        raise click.BadParameter("output must end in .srt or .ass", param_hint="--out")
+    if out.resolve() == source.resolve():
+        raise click.BadParameter("output is the same file as the input", param_hint="--out")
+    return out, fmt
+
+
+def _read_or_fail(source: Path) -> list[Cue]:
+    try:
+        return read_subtitles(source)
+    except (SubtitleError, UnicodeDecodeError) as exc:
+        raise click.ClickException(f"{source}: {exc}") from exc
+
+
+@subtitle.command("sync")
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--at", "points", multiple=True, required=True, metavar="NOW=SHOULD",
+              help="A sync point: a subtitle that starts at NOW should start at SHOULD (e.g. 1:02.5=1:03.1). "
+                   "One point shifts everything; two (near the start and near the end) also fix drift.")
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output file (.srt or .ass). Defaults to SOURCE with .synced before the suffix.")
+@_with_ass_options
+def subtitle_sync(source: Path, points: tuple[str, ...], out_file: Path | None, width: int, height: int, font: str) -> None:
+    """Fix subtitles that are early, late or drifting against the video."""
+    if len(points) > 2:
+        raise click.BadParameter("give one or two sync points", param_hint="--at")
+    pairs = []
+    for point in points:
+        now, sep, should = point.partition("=")
+        if not sep:
+            raise click.BadParameter(f"{point!r}: use NOW=SHOULD, e.g. 62.5=63.1", param_hint="--at")
+        try:
+            pairs.append((parse_time(now), parse_time(should)))
+        except SubtitleError as exc:
+            raise click.BadParameter(str(exc), param_hint="--at") from exc
+    out, fmt = _derived_output(source, out_file, "synced")
+    cues = _read_or_fail(source)
+    try:
+        if len(pairs) == 1:
+            cues = shift_cues(cues, pairs[0][1] - pairs[0][0])
+        else:
+            cues = stretch_cues(cues, pairs[0], pairs[1])
+    except SubtitleError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _write(cues, out, fmt, width, height, font, max_cps=None)
+
+
+@subtitle.command("retime")
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output file (.srt or .ass). Defaults to SOURCE with .retimed before the suffix.")
+@click.option("--cps", default=DEFAULT_CPS, show_default=True, type=click.FloatRange(min=0, min_open=True),
+              help="Reading speed in columns/second (a wide CJK character counts as 2).")
+@click.option("--min-duration", default=1.0, show_default=True, type=click.FloatRange(min=0, min_open=True))
+@click.option("--max-duration", default=7.0, show_default=True, type=click.FloatRange(min=0, min_open=True))
+@click.option("--gap", default=0.12, show_default=True, type=click.FloatRange(min=0))
+@_with_ass_options
+def subtitle_retime(
+    source: Path, out_file: Path | None, cps: float, min_duration: float, max_duration: float, gap: float,
+    width: int, height: int, font: str,
+) -> None:
+    """Keep each subtitle's start and reset its end by reading speed, e.g. after translating."""
+    out, fmt = _derived_output(source, out_file, "retimed")
+    cues = _read_or_fail(source)
+    try:
+        cues = retime_cues(cues, cps=cps, min_duration=min_duration, max_duration=max_duration, gap=gap)
+    except SubtitleError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _write(cues, out, fmt, width, height, font, max_cps=None)
 
 
 @subtitle.command("burn")

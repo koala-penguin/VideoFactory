@@ -209,3 +209,41 @@ def test_subtitle_check_rejects_non_finite_limits(tmp_path: Path, value: str) ->
     src.write_text("1\n00:00:01,000 --> 00:00:03,000\nhello\n", encoding="utf-8")
     result = CliRunner().invoke(main, ["subtitle", "check", str(src), "--max-cps", value])
     assert result.exit_code == 1 and "finite number" in result.output and "Traceback" not in result.output
+
+
+def _srt(tmp_path: Path) -> Path:
+    src = tmp_path / "film.ko.srt"
+    src.write_text(
+        "1\n00:00:10,000 --> 00:00:12,000\n안녕하세요.\n\n2\n00:01:40,000 --> 00:01:42,000\n잘 가요.\n", encoding="utf-8"
+    )
+    return src
+
+
+def test_subtitle_sync_shifts_or_stretches(tmp_path: Path) -> None:
+    src = _srt(tmp_path)
+    runner = CliRunner()
+    one = runner.invoke(main, ["subtitle", "sync", str(src), "--at", "10=11.5"])
+    assert one.exit_code == 0, one.output
+    assert [c.start for c in read_subtitles(tmp_path / "film.ko.synced.srt")] == [11.5, 101.5]
+
+    out = tmp_path / "fixed.ass"
+    two = runner.invoke(main, ["subtitle", "sync", str(src), "--at", "10=10.4", "--at", "1:40=1:44.5", "--out", str(out)])
+    assert two.exit_code == 0, two.output
+    assert [c.start for c in read_subtitles(out)] == [10.4, 104.5]
+
+    for bad, msg in ((["--at", "10"], "NOW=SHOULD"), (["--at", "x=1"], "invalid time"),
+                     (["--at", "10=10", "--at", "10=12"], "different source times"),
+                     (["--at", "1=1", "--at", "2=2", "--at", "3=3"], "one or two")):
+        result = runner.invoke(main, ["subtitle", "sync", str(src), "--out", str(tmp_path / "x.srt"), *bad])
+        assert result.exit_code != 0 and msg in result.output, (bad, result.output)
+    same = runner.invoke(main, ["subtitle", "sync", str(src), "--at", "1=2", "--out", str(src)])
+    assert same.exit_code != 0 and "same file" in same.output
+
+
+def test_subtitle_retime_resets_ends_by_reading_speed(tmp_path: Path) -> None:
+    src = _srt(tmp_path)
+    result = CliRunner().invoke(main, ["subtitle", "retime", str(src), "--min-duration", "0.5"])
+    assert result.exit_code == 0, result.output
+    cues = read_subtitles(tmp_path / "film.ko.retimed.srt")
+    assert [c.start for c in cues] == [10.0, 100.0]
+    assert cues[0].end == pytest.approx(10.0 + 11 / 17, abs=1e-3)  # 5 Hangul (2 columns each) + "." = 11 columns
