@@ -113,6 +113,15 @@ models:
     notes: "Burn SRT/ASS or an inline subtitle script into a video (FFmpeg/libass), audio copied"
 
   # --- Tier 1: Cloud Web Quotas ---
+  flow:nano3:
+    backend: flow
+    cli_model: "nano3"
+    task_types: ["image.generate", "image.edit", "character.profile"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+    max_refs: 14
+    notes: "Nano Banana 3 in Google Flow (0 video credits; daily image quota)"
+
   flow:nano2:
     backend: flow
     cli_model: "nano2"
@@ -129,6 +138,7 @@ models:
     cost_tier: TIER_1_WEB_FREE_QUOTA
     cost_class: free
     max_refs: 10
+    notes: "Nano Banana Pro (GEM_PIX_2; retiring 2026-12-22, removed from migrated Flow menu — use flow:nano2 or flow:nano3)"
 
   flow:nano2-lite:
     backend: flow

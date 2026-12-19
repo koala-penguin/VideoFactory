@@ -364,6 +364,27 @@ class FlowProvider:
             credits=credits_val,
         )
 
+    def _latest_project_id(self, profile_args: list[str] | None = None) -> str | None:
+        """Return the most recent existing Flow project ID (used as fallback if new-project UI drifts)."""
+        try:
+            res = self._run(
+                ["project", "list", "-o", "json", *(profile_args or [])],
+                timeout=30,
+                error_class_on_timeout=ErrorClass.PRE_SUBMIT,
+            )
+        except Exception:
+            return None
+        if res.returncode != 0 or not (res.stdout or "").strip():
+            return None
+        objs = _parse_json_objects(res.stdout)
+        for obj in reversed(objs):
+            projects = obj.get("projects")
+            if isinstance(projects, list):
+                for item in projects:
+                    if isinstance(item, dict) and item.get("project_id"):
+                        return str(item["project_id"])
+        return None
+
     def submit(self, step: StepSpec) -> RemoteRef:
         spec = self.registry.validate(step.model_id, allow_retiring=step.allow_retiring)
         out_ext = ".mp4" if step.step_type.startswith("video.") else ".png"
@@ -468,6 +489,22 @@ class FlowProvider:
             error_class_on_timeout=ErrorClass.POST_SUBMIT,
             charged_on_timeout="maybe" if step.cost_class == "metered" else "no",
         )
+        if proc.returncode != 0:
+            combined = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+            if (
+                step.step_type in ("image.generate", "image.edit", "character.profile")
+                and "--project" not in args
+                and (proc.returncode == 23 or "UiSelectorDriftError" in combined)
+                and "new-project button" in combined
+            ):
+                fallback_pid = self._latest_project_id(profile_args)
+                if fallback_pid:
+                    proc = self._run(
+                        [*args, "--project", fallback_pid],
+                        timeout=600,
+                        error_class_on_timeout=ErrorClass.POST_SUBMIT,
+                        charged_on_timeout="maybe" if step.cost_class == "metered" else "no",
+                    )
         if proc.returncode != 0:
             err_cls, charged, summary = _parse_gflow_error(
                 proc.returncode,

@@ -123,13 +123,14 @@ vf flow-image [OPTIONS]
 | Option | Description |
 | --- | --- |
 | `--prompt TEXT` | Image generation prompt.  [required] |
-| `--model TEXT` | Flow image model (flow:nano-pro, flow:nano2, flow:nano2-lite). |
+| `--model TEXT` | Flow image model (flow:nano3, flow:nano2, flow:nano2-lite, flow:nano-pro). |
 | `--aspect TEXT` | Aspect ratio (16:9, 9:16, 1:1, 4:3, 3:4). |
 | `--ref TEXT` | Reference image path (repeatable). |
 | `--out-file TEXT` | Optional destination path to copy the generated image. |
 | `--character-profile` | Generate a 4-panel character turnaround reference sheet. |
 | `--allow-fallback` | Allow fallback to other image backends if Flow fails. |
 | `--seed INTEGER` | Cache variation seed (0 shares default SHA-256 cache). |
+| `--project TEXT` | Existing Flow project ID to reuse (avoids creating a new scratch project; defaults to VF_FLOW_PROJECT). |
 | `--account TEXT` | Flow account profile name. |
 | `--json` | Emit machine-readable JSON to stdout. |
 | `--help` | Show this message and exit. |
@@ -246,8 +247,8 @@ vf run [OPTIONS] MANIFEST_PATH
 
 Print the manifest JSON Schema (step types, models and backends, plugins included).
 
-Point your editor at it for autocompletion, e.g. add
-`# yaml-language-server: $schema=manifest.schema.json` to the top of project.yaml.
+    Point your editor at it for autocompletion, e.g. add
+    `# yaml-language-server: $schema=manifest.schema.json` to the top of project.yaml.
 
 ```text
 vf schema [OPTIONS]
@@ -301,8 +302,8 @@ vf subtitle [OPTIONS] COMMAND [ARGS]...
 
 Time a plain-text SCRIPT by reading speed.
 
-One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
-'@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title (ASS output).
+    One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
+    '@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title (ASS output).
 
 ```text
 vf subtitle build [OPTIONS] SCRIPT
@@ -351,7 +352,7 @@ vf subtitle burn [OPTIONS] VIDEO SUBS
 
 Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
 
-Exits with status 1 when any file has a problem, so it can guard a CI job.
+    Exits with status 1 when any file has a problem, so it can guard a CI job.
 
 ```text
 vf subtitle check [OPTIONS] FILES...

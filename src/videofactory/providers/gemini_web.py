@@ -63,6 +63,9 @@ RESPONSE_JS = """() => {
     if (!responses.length) {
         responses = [...document.querySelectorAll('[data-message-author-role="model"]')];
     }
+    if (!responses.length) {
+        responses = [...document.querySelectorAll('[data-test-id="model-response"]')];
+    }
     const last = responses.length ? responses[responses.length - 1] : null;
     const text = last ? (last.innerText || '') : '';
     const media = last ? [
@@ -397,6 +400,17 @@ class GeminiWebProvider:
                                 page, str(step.params.get("gemini_model") or "Auto")
                             )
                             await self._activate_tool_mode(page, upload_tools_btn, tool_mode)
+                            if (
+                                tool_mode == "video"
+                                and await page.locator("main")
+                                .get_by_text("You're out of videos", exact=False)
+                                .count()
+                            ):
+                                raise ProviderError(
+                                    "Gemini Web 'video' quota reached (You're out of videos for now).",
+                                    error_class=ErrorClass.QUOTA,
+                                    charged="no",
+                                )
 
                         if ref_files:
                             await self._upload_ref_files(page, upload_tools_btn, ref_files)
@@ -601,6 +615,7 @@ class GeminiWebProvider:
                 "high traffic",
                 "full capacity",
                 "lot of requests",
+                "out of videos",
             )
         ):
             return ErrorClass.QUOTA, "no"
@@ -623,17 +638,28 @@ class GeminiWebProvider:
         return ErrorClass.POST_SUBMIT, ("maybe" if tool_mode == "video" else "no")
 
     async def _ensure_model_mode(self, page: Any, target: str = "Auto") -> None:
-        picker = page.locator('button[aria-label*="mode picker" i]').first
+        picker = page.locator(
+            'button[data-test-id="bard-mode-menu-button"], '
+            'button[aria-label*="mode picker" i], '
+            'button[aria-label*="Selected model" i]'
+        ).first
         if not await picker.count():
             return
         cur = (await picker.inner_text() or "").strip()
-        if cur.lower() == target.lower():
+        if re.search(rf"\b{re.escape(target)}\b", cur, re.I):
             return
         try:
             await picker.click()
             await page.wait_for_timeout(800)
             item = (
-                page.locator('.cdk-overlay-pane [role="menuitemradio"], .cdk-overlay-pane [role="menuitem"]')
+                page.locator(
+                    '.cdk-overlay-pane [role="menuitemradio"], '
+                    '.cdk-overlay-pane [role="menuitem"], '
+                    '[role="menu"] [role="menuitemradio"], '
+                    '[role="menu"] [role="menuitem"], '
+                    '[role="menuitemradio"], '
+                    '[role="menuitem"]'
+                )
                 .filter(has_text=re.compile(rf"\b{re.escape(target)}\b", re.I))
                 .first
             )
@@ -644,7 +670,9 @@ class GeminiWebProvider:
         except Exception:
             pass
         await self._dismiss_overlays(page)
-        if await page.locator('.cdk-overlay-pane [role="menuitemradio"]').count():
+        if await page.locator(
+            '.cdk-overlay-pane [role="menuitemradio"], [role="menu"] [role="menuitemradio"]'
+        ).count():
             await page.keyboard.press("Escape")
 
     @staticmethod
@@ -774,6 +802,8 @@ class GeminiWebProvider:
     ) -> None:
         spinner_sel = 'mat-progress-spinner, mat-spinner, [role="progressbar"]'
         baseline_spinners = await page.locator(spinner_sel).count()
+        blob_img_sel = 'img[src^="blob:https://gemini.google.com/"]'
+        baseline_blob_imgs = await page.locator(blob_img_sel).count()
         inflight_uploads: set[int] = set()
         completed_upload_ids = 0
         any_upload_seen = False
@@ -816,7 +846,10 @@ class GeminiWebProvider:
                 page.locator(
                     '.cdk-overlay-pane [role="menuitem"], '
                     '.cdk-overlay-pane [role="menuitemcheckbox"], '
-                    '.cdk-overlay-pane button'
+                    '.cdk-overlay-pane button, '
+                    '[role="menu"] [role="menuitem"], '
+                    '[role="menu"] [role="menuitemcheckbox"], '
+                    '[role="menu"] button'
                 )
                 .filter(has_text=re.compile(r"upload\s+(?:files?|from\s+computer)", re.I))
                 .first
@@ -838,19 +871,29 @@ class GeminiWebProvider:
                 await file_inp.set_input_files(ref_files)
 
             await self._dismiss_overlays(page)
-            if await page.locator('.cdk-overlay-pane [role="menuitem"]').count():
+            if await page.locator(
+                '.cdk-overlay-pane [role="menuitem"], [role="menu"] [role="menuitem"]'
+            ).count():
                 await page.keyboard.press("Escape")
 
             # Wait until attachment preview renders AND Gemini's 2-step upload completes + spinners drain.
-            preview_sel = (
-                'img.gem-attachment-style-img, '
-                'button[aria-label*="Remove attachment" i], '
-                'button[aria-label*="Remove file" i]'
-            )
+            preview_selectors = [
+                "img.gem-attachment-style-img",
+                'button[aria-label*="Remove attachment" i]',
+                'button[aria-label*="Remove file" i]',
+            ]
+            for f in ref_files:
+                base = Path(f).name
+                esc = base.replace("\\", "\\\\").replace('"', '\\"')
+                preview_selectors.append(f'button[aria-label="Remove {esc}" i]')
+                preview_selectors.append(f'button[aria-label="{esc}" i]')
+            preview_sel = ", ".join(preview_selectors)
             start = time.monotonic()
             deadline = start + 30.0
             while time.monotonic() < deadline:
-                has_preview = bool(await page.locator(preview_sel).count())
+                has_preview = bool(await page.locator(preview_sel).count()) or (
+                    await page.locator(blob_img_sel).count() > baseline_blob_imgs
+                )
                 curr_spinners = await page.locator(spinner_sel).count()
                 elapsed = time.monotonic() - start
                 if has_preview:
@@ -958,14 +1001,16 @@ class GeminiWebProvider:
         while time.monotonic() < deadline:
             await page.wait_for_timeout(1500)
             state = await page.evaluate(RESPONSE_JS)
-            writing = await page.locator('button[aria-label*="Stop" i]').count()
+            writing = await page.locator('button[aria-label^="Stop" i]').count()
             media = state.get("media") or []
             has_media = bool(media)
             spinner = (
                 0
                 if has_media
                 else await page.locator(
-                    "model-response mat-progress-spinner, model-response mat-spinner, model-response mat-progress-bar"
+                    "model-response mat-progress-spinner, model-response mat-spinner, model-response mat-progress-bar, "
+                    '[data-test-id="model-response"] mat-progress-spinner, [data-test-id="model-response"] mat-spinner, '
+                    '[data-test-id="model-response"] mat-progress-bar, [data-test-id="model-response"] [role="progressbar"]'
                 ).count()
             )
             ready = int(state.get("count", 0)) > before_count and writing == 0 and spinner == 0

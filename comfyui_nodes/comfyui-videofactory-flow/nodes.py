@@ -14,7 +14,7 @@ import torch
 from PIL import Image
 
 DEFAULT_WORKSPACE_ROOT = os.environ.get("VF_WORKSPACE", "")
-FLOW_MODELS = ["flow:nano-pro", "flow:nano2", "flow:nano2-lite"]
+FLOW_MODELS = ["flow:nano3", "flow:nano2", "flow:nano2-lite", "flow:nano-pro"]
 FLOW_ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4"]
 
 
@@ -82,7 +82,7 @@ class VideoFactoryFlowImage:
         return {
             "required": {
                 "prompt": ("STRING", {"multiline": True, "default": ""}),
-                "model": (FLOW_MODELS, {"default": "flow:nano-pro"}),
+                "model": (FLOW_MODELS, {"default": "flow:nano2"}),
                 "aspect": (FLOW_ASPECTS, {"default": "16:9"}),
                 "character_profile": ("BOOLEAN", {"default": False}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
@@ -99,7 +99,7 @@ class VideoFactoryFlowImage:
     def generate(
         self,
         prompt: str,
-        model: str = "flow:nano-pro",
+        model: str = "flow:nano2",
         aspect: str = "16:9",
         character_profile: bool = False,
         seed: int = 0,

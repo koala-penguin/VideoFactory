@@ -310,7 +310,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
     @server.tool()
     async def vf_flow_image(
         prompt: str,
-        model: str = "flow:nano-pro",
+        model: str = "flow:nano2",
         aspect: str = "16:9",
         reference_images: list[str] | None = None,
         out_file: str | None = None,
@@ -318,11 +318,12 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
         allow_fallback: bool = False,
         account: str = "default",
         seed: int = 0,
+        project: str | None = None,
     ) -> str:
         """Generate an image via Google Flow (0 credits, separate from Gemini app quota) through Orchestrator.
 
         Supports text-to-image and multi-reference image-to-image (up to 10 refs on
-        flow:nano-pro / flow:nano2, up to 3 on flow:nano2-lite).
+        flow:nano3 (up to 14 refs), flow:nano2 / flow:nano-pro (up to 10 refs), up to 3 on flow:nano2-lite).
         """
 
         def _sync() -> str:
@@ -337,6 +338,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                 allow_fallback=allow_fallback,
                 account=account,
                 seed=seed,
+                project=project,
                 orchestrator_builder=build_orchestrator,
             )
             return json.dumps(payload, indent=2)
