@@ -55,7 +55,7 @@ def test_example_manifest_plans_offline(tmp_path: Path) -> None:
         ({}, {"script": "hi"}, "inputs.video"),
         ({"video": "v.mp4"}, {}, "exactly one"),
         ({"video": "v.mp4", "subtitles": "a.srt"}, {"script": "hi"}, "exactly one"),
-        ({"video": "v.mp4", "subtitles": "a.txt"}, {}, ".srt or .ass"),
+        ({"video": "v.mp4", "subtitles": "a.txt"}, {}, ".srt, .ass or .vtt"),
         ({"video": "v.mp4"}, {"script": "# only a comment\n"}, "no subtitle lines"),
         ({"video": "v.mp4"}, {"script": "@at nonsense\nhi"}, "bad subtitles"),
         ({"video": "v.mp4"}, {"script": "hi", "cps": 0}, "bad subtitles"),
@@ -64,8 +64,12 @@ def test_example_manifest_plans_offline(tmp_path: Path) -> None:
         ({"video": "v.mp4"}, {"script": "hi", "crf": 18.5}, "crf must be a whole number"),
         ({"video": "v.mp4"}, {"script": "hi", "crf": True}, "crf must be a whole number"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": "yes"}, "params.lint must be"),
+        ({"video": "v.mp4", "subtitles_top": "a.srt"}, {"script": "hi", "script_top": "hi"}, "exactly one of inputs.subtitles_top"),
+        ({"video": "v.mp4"}, {"script": "hi", "script_top": "# only a comment"}, "no subtitle lines in the second language"),
+        ({"video": "v.mp4"}, {"script": "hi", "script_top": "@at x\nhi"}, "bad second-language subtitles"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_cpm": 1}}, "bad params.lint: unknown"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_cps": -1}}, "bad params.lint"),
+        ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_width": float("inf")}}, "bad params.lint"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": {"min_duration": 5}}, "fail the lint check: Cue 1 is shown"),
         ({"video": "v.mp4"}, {"script": "hi", "max_duration": 0.5, "min_duration": 0.3, "lint": True},
          "fail the lint check"),
@@ -145,4 +149,201 @@ def test_lint_passing_script_goes_on_to_the_burn(tmp_path: Path) -> None:
         model_id="local:ffmpeg-subtitle", inputs={"video": str(tmp_path / "missing.mp4")}, params=params,
     )
     with pytest.raises(ProviderError, match="Video not found"):  # got past the lint check
+        Orchestrator._run_subtitle_step(step, tmp_path)
+
+
+@needs_burn
+def test_subtitle_step_burns_two_languages(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "dual.yaml"
+    manifest_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "dual_subs",
+                "steps": [
+                    {"name": "clip", "type": "video.synthetic", "backend": "local",
+                     "params": {"duration": 3, "width": 320, "height": 180}},
+                    {"name": "subs", "type": "video.subtitle", "backend": "local",
+                     "inputs": {"video": "step:clip"},
+                     "params": {"preset": "ultrafast", "script": "@title 서울\n안녕하세요.",
+                                "script_top": "@title Seoul\nHello."}},
+                ],
+            },
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    video, sidecar = outputs["subs"]
+    assert verify_media(video)["kind"] in ("video", "av")
+    assert sorted((c.text, c.style) for c in read_subtitles(sidecar)) == [
+        ("Hello.", "Top"), ("서울", "Title"), ("안녕하세요.", "Default"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("params", "reason"),
+    [
+        ({"script": "hi", "mode": "hard"}, "params.mode must be"),
+        ({"script": "hi", "mode": "soft"}, "params.lang is needed"),
+        ({"script": "hi", "mode": "soft", "lang": "korean"}, "params.lang: Unknown language"),
+        ({"script": "hi", "script_top": "yo", "mode": "soft", "lang": "ko"}, "params.lang_top is needed"),
+    ],
+)
+def test_soft_mode_needs_valid_languages(tmp_path: Path, params: dict, reason: str) -> None:
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4"}, params=params,
+    )
+    with pytest.raises(ProviderError, match=reason):
+        Orchestrator._run_subtitle_step(step, tmp_path)
+
+
+@needs_burn
+def test_soft_mode_adds_tracks_instead_of_burning(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import subtitle_tracks
+
+    manifest_path = tmp_path / "soft.yaml"
+    manifest_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "soft_subs",
+                "steps": [
+                    {"name": "clip", "type": "video.synthetic", "backend": "local",
+                     "params": {"duration": 3, "width": 320, "height": 180}},
+                    {"name": "subs", "type": "video.subtitle", "backend": "local",
+                     "inputs": {"video": "step:clip"},
+                     "params": {"mode": "soft", "lang": "ko", "lang_top": "en",
+                                "script": "@title 서울\n안녕하세요.", "script_top": "Hello."}},
+                ],
+            },
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    video, sidecar = outputs["subs"]
+    assert video.suffix == ".mkv" and verify_media(video)["has_audio"] is True
+    assert [t["language"] for t in subtitle_tracks(video)] == ["kor", "eng"]
+    assert [t["codec"] for t in subtitle_tracks(video)] == ["ass", "ass"]
+    assert sorted(c.style for c in read_subtitles(sidecar)) == ["Default", "Title", "Top"]
+    assert not list((tmp_path / "outputs" / "local").glob("*.track*.ass"))
+
+
+SOFT_EXAMPLE = EXAMPLE.with_name("hello_soft_subtitles.yaml")
+needs_ffmpeg = pytest.mark.skipif(
+    not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="FFmpeg is not installed"
+)
+
+
+def test_sheet_and_missing_file_errors_fail_before_ffmpeg(tmp_path: Path) -> None:
+    sheet = tmp_path / "lines.csv"
+    sheet.write_text("text,start\nA,5\nB,1\n", encoding="utf-8")
+    for subs, reason in ((sheet, "bad subtitles: Row 3: @at 1"), (tmp_path / "gone.srt", "bad subtitles")):
+        step = StepSpec(
+            step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+            model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4", "subtitles": str(subs)}, params={},
+        )
+        with pytest.raises(ProviderError, match=reason) as info:
+            Orchestrator._run_subtitle_step(step, tmp_path)
+        assert info.value.error_class == ErrorClass.PRE_SUBMIT
+
+
+@needs_ffmpeg
+def test_soft_example_adds_korean_and_english_tracks(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import subtitle_tracks
+
+    raw = yaml.safe_load(SOFT_EXAMPLE.read_text(encoding="utf-8"))
+    raw["steps"][0]["params"].update(width=320, height=180, duration=6)
+    manifest_path = tmp_path / "soft.yaml"
+    manifest_path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    video, sidecar = outputs["subtitled"]
+    assert video.suffix == ".mkv"
+    assert [t["language"] for t in subtitle_tracks(video)] == ["kor", "eng"]
+    assert "Tonight, everything changes." in {c.text for c in read_subtitles(sidecar)}
+
+
+@needs_burn
+def test_subtitle_step_reads_a_dialogue_sheet(tmp_path: Path) -> None:
+    sheet = tmp_path / "lines.tsv"
+    sheet.write_text("speaker\ttext\tstart\nMina\tHello.\t0.5\nJun\t#1 fan\t\n", encoding="utf-8")
+    manifest_path = tmp_path / "m.yaml"
+    manifest_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "sheet_subs",
+                "steps": [
+                    {"name": "clip", "type": "video.synthetic", "backend": "local",
+                     "params": {"duration": 3, "width": 320, "height": 180}},
+                    {"name": "subs", "type": "video.subtitle", "backend": "local",
+                     "inputs": {"video": "step:clip", "subtitles": str(sheet)}, "params": {"preset": "ultrafast"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    cues = read_subtitles(outputs["subs"][1])
+    assert [c.text for c in cues] == ["Hello.", "#1 fan"] and cues[0].start == 0.5
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"lang": "ko", "lang_top": "en"}, "ko: Cue 1 is shown for 1.00s (minimum 2s)"),
+        ({}, "bottom: Cue 1 is shown for 1.00s (minimum 2s)"),
+    ],
+)
+def test_dual_language_lint_names_the_language(tmp_path: Path, params: dict, expected: str) -> None:
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4"},
+        params={"script": "Hi.", "script_top": "@hold 3\nHello.", "lint": {"min_duration": 2}, **params},
+    )
+    with pytest.raises(ProviderError, match="fail the lint check") as info:
+        Orchestrator._run_subtitle_step(step, tmp_path)
+    # Numbered within each language (not the merged track), and the 3 s top line passes.
+    assert str(info.value).endswith(f"fail the lint check: {expected}")
+
+
+@needs_ffmpeg
+def test_one_sheet_feeds_both_soft_tracks(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import subtitle_tracks
+
+    sheet = tmp_path / "pair.csv"
+    sheet.write_text("start,hold,kind,text,translation\n0,2,title,서울,Seoul\n0.5,1.5,line,안녕하세요.,Hello.\n", encoding="utf-8")
+    manifest_path = tmp_path / "m.yaml"
+    manifest_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "sheet_pair",
+                "steps": [
+                    {"name": "clip", "type": "video.synthetic", "backend": "local",
+                     "params": {"duration": 3, "width": 320, "height": 180}},
+                    {"name": "subs", "type": "video.subtitle", "backend": "local",
+                     "inputs": {"video": "step:clip", "subtitles": str(sheet), "subtitles_top": str(sheet)},
+                     "params": {"mode": "soft", "lang": "ko", "lang_top": "en", "sheet_column_top": "translation"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    video, sidecar = outputs["subs"]
+    assert [t["language"] for t in subtitle_tracks(video)] == ["kor", "eng"]
+    assert {(c.text, c.style) for c in read_subtitles(sidecar)} == {
+        ("서울", "Title"), ("안녕하세요.", "Default"), ("Hello.", "Top"),
+    }
+
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4", "subtitles": str(sheet)},
+        params={"sheet_column": 3},
+    )
+    with pytest.raises(ProviderError, match="params.sheet_column must be a column name"):
         Orchestrator._run_subtitle_step(step, tmp_path)

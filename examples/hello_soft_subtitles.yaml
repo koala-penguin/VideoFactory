@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://github.com/koala-penguin/VideoFactory/raw/main/docs/manifest.schema.json
+# Offline soft-subtitle demo: a synthetic clip with Korean and English subtitles added as
+# selectable MKV tracks (nothing is burned in, so viewers pick a language in their player).
+# Needs only FFmpeg; no libass, logins, credits or GPU.
+#
+#   vf --workspace ./local/softsubs run examples/hello_soft_subtitles.yaml
+#   vf subtitle extract ./local/softsubs/outputs/local/<run>/subtitled.mkv --list   # 0: kor, 1: eng
+#
+# The video.subtitle step returns the MKV first and a sidecar .srt of the Korean cues second.
+name: hello_soft_subtitles
+account: default
+routing_mode: local_first
+
+steps:
+  - name: clip
+    type: video.synthetic
+    backend: local
+    params:
+      pattern: testsrc2
+      duration: 6
+      width: 1280
+      height: 720
+      fps: 30
+      tone_hz: 440
+
+  - name: subtitled
+    type: video.subtitle
+    backend: local
+    inputs:
+      video: step:clip
+    params:
+      mode: soft      # selectable tracks instead of burning
+      lang: ko        # first (default) track
+      lang_top: en    # second track
+      lint: true
+      script: |
+        @title 서울, 2049년
+        비가 그친 뒤에도 도시는 잠들지 않았다.
+        @at 3.2
+        오늘 밤, 모든 것이 바뀐다.
+      script_top: |
+        @title Seoul, 2049
+        Even after the rain stopped, the city stayed awake.
+        @at 3.2
+        Tonight, everything changes.

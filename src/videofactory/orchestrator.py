@@ -888,14 +888,29 @@ class Orchestrator:
     def _run_subtitle_step(step: StepSpec, out_dir: Path) -> list[Path]:
         """Burn subtitles into ``inputs.video``; returns the MP4 and a sidecar SRT of the cues.
 
-        Subtitles come from ``inputs.subtitles`` (an .srt/.ass file or ``step:`` output) or from an
-        inline ``params.script`` written like a ``vf subtitle build`` script (one line per
-        subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. ``params.lint``
-        (``true`` or a mapping of ``vf subtitle check`` limits) stops the step before FFmpeg when
-        the cues overlap or break a limit.
+        Subtitles come from ``inputs.subtitles`` (an .srt/.ass/.vtt file, a .csv/.tsv dialogue sheet
+        whose text column ``params.sheet_column`` / ``sheet_column_top`` can pick, or a ``step:``
+        output) or from an inline ``params.script`` written like a ``vf subtitle build`` script
+        (one line per subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. An
+        optional second language (``inputs.subtitles_top`` or ``params.script_top``) is shown
+        top-centre. ``params.mode: soft`` adds selectable MKV tracks (``params.lang``/``lang_top``)
+        instead of burning. ``params.fix`` (``true`` or ``gap``/``min_duration``/``max_cps``) runs
+        :func:`~videofactory.subtitles.fix_cues` on each language first. ``params.lint`` (``true``
+        or a mapping of ``vf subtitle check`` limits) stops the step before FFmpeg when the cues
+        overlap or break a limit.
         """
-        from .subtitle_burn import BurnError, burn_subtitles
-        from .subtitles import SubtitleError, lint_cues, parse_script, read_subtitles, write_subtitles
+        from .subtitle_burn import BurnError, burn_subtitles, iso639_2, mux_subtitles
+        from .subtitles import (
+            SHEET_SUFFIXES,
+            SubtitleError,
+            fix_cues,
+            lint_cues,
+            merge_dual,
+            parse_script,
+            parse_sheet,
+            read_subtitles,
+            write_subtitles,
+        )
 
         p = step.params
 
@@ -907,40 +922,103 @@ class Orchestrator:
         video = step.inputs.get("video")
         if not isinstance(video, str) or not video:
             raise _bad("inputs.video must name a video file or step output")
-        subs_in = step.inputs.get("subtitles")
-        script = p.get("script")
-        if (subs_in is None) == (script is None):
-            raise _bad("give exactly one of inputs.subtitles or params.script")
         timing_keys = ("cps", "min_duration", "max_duration", "gap", "max_width", "max_lines")
-        try:
-            if script is not None:
-                if not isinstance(script, str):
-                    raise _bad("params.script must be text")
-                timing = {k: p[k] for k in timing_keys if k in p}
-                cues = parse_script(
-                    script,
-                    start=float(p.get("start", 0.0)),
-                    title_duration=float(p.get("title_duration", 3.0)),
-                    **timing,
-                )
-            else:
-                if not isinstance(subs_in, str) or Path(subs_in).suffix.lower() not in (".srt", ".ass"):
-                    raise _bad("inputs.subtitles must be an .srt or .ass file")
-                cues = read_subtitles(Path(subs_in))
-        except (SubtitleError, TypeError, ValueError, UnicodeDecodeError) as exc:
-            if isinstance(exc, ProviderError):
-                raise
-            raise _bad(f"bad subtitles: {exc}") from exc
+
+        def _load(subs_key: str, script_key: str, label: str, *, required: bool) -> list[Any] | None:
+            subs_in = step.inputs.get(subs_key)
+            script = p.get(script_key)
+            if subs_in is None and script is None and not required:
+                return None
+            if (subs_in is None) == (script is None):
+                raise _bad(f"give exactly one of inputs.{subs_key} or params.{script_key}")
+            try:
+                if script is not None:
+                    if not isinstance(script, str):
+                        raise _bad(f"params.{script_key} must be text")
+                    timing = {k: p[k] for k in timing_keys if k in p}
+                    return parse_script(
+                        script,
+                        start=float(p.get("start", 0.0)),
+                        title_duration=float(p.get("title_duration", 3.0)),
+                        **timing,
+                    )
+                suffix = Path(subs_in).suffix.lower() if isinstance(subs_in, str) else ""
+                if suffix in SHEET_SUFFIXES:
+                    timing = {k: p[k] for k in timing_keys if k in p}
+                    column_key = "sheet_column" if subs_key == "subtitles" else "sheet_column_top"
+                    column = p.get(column_key, "text")
+                    if not isinstance(column, str):
+                        raise _bad(f"params.{column_key} must be a column name, e.g. translation")
+                    return parse_sheet(
+                        Path(subs_in).read_text(encoding="utf-8-sig"),
+                        SHEET_SUFFIXES[suffix],
+                        column,
+                        start=float(p.get("start", 0.0)),
+                        title_duration=float(p.get("title_duration", 3.0)),
+                        **timing,
+                    )
+                if suffix not in (".srt", ".ass", ".vtt"):
+                    raise _bad(f"inputs.{subs_key} must be an .srt, .ass or .vtt file, or a .csv/.tsv dialogue sheet")
+                return read_subtitles(Path(subs_in))
+            except (SubtitleError, TypeError, ValueError, OSError) as exc:
+                if isinstance(exc, ProviderError):
+                    raise
+                raise _bad(f"bad {label}: {exc}") from exc
+
+        cues = _load("subtitles", "script", "subtitles", required=True) or []
         if not cues:
             raise _bad("no subtitle lines")
+        primary = cues
+        top = _load("subtitles_top", "script_top", "second-language subtitles", required=False)
+        if top is not None and not top:
+            raise _bad("no subtitle lines in the second language")
+        fix = p.get("fix", False)
+        if fix is not False and fix is not None:
+            if fix is True:
+                fix = {}
+            if not isinstance(fix, dict) or set(fix) - {"gap", "min_duration", "max_cps"}:
+                raise _bad("params.fix must be true or a mapping of gap, min_duration and max_cps")
+            limits = {k: (v if k == "gap" or v != 0 else None) for k, v in fix.items()}
+            try:
+                primary = fix_cues(primary, **limits)[0]
+                top = None if top is None else fix_cues(top, **limits)[0]
+            except (SubtitleError, TypeError) as exc:
+                raise _bad(f"bad params.fix: {exc}") from exc
+            cues = primary
+        if top is not None:
+            cues = merge_dual(primary, top)
+        mode = p.get("mode", "burn")
+        if mode not in ("burn", "soft"):
+            raise _bad("params.mode must be 'burn' or 'soft'")
+        langs: list[str] = []
+        if mode == "soft":
+            wanted = [("lang", True), ("lang_top", top is not None)]
+            for key, needed in wanted:
+                if not needed:
+                    continue
+                value = p.get(key)
+                if not isinstance(value, str):
+                    raise _bad(f"params.{key} is needed for soft subtitles (e.g. ko, en, jpn)")
+                try:
+                    langs.append(iso639_2(value))
+                except BurnError as exc:
+                    raise _bad(f"params.{key}: {exc}") from exc
         lint = p.get("lint", False)
         if lint is not False and lint is not None:
             if lint is True:
                 lint = {}
             if not isinstance(lint, dict):
                 raise _bad("params.lint must be true or a mapping of limits")
+            # Lint each language on its own, so cue numbers match that language's script or file.
+            tracks = [(primary, None)] if top is None else [
+                (primary, p.get("lang") if isinstance(p.get("lang"), str) else "bottom"),
+                (top, p.get("lang_top") if isinstance(p.get("lang_top"), str) else "top"),
+            ]
+            problems: list[str] = []
             try:
-                problems = lint_cues(cues, **lint)
+                for track, label in tracks:
+                    found = lint_cues(track, **lint)
+                    problems += found if label is None else [f"{label}: {problem}" for problem in found]
             except (SubtitleError, TypeError) as exc:
                 raise _bad(f"bad params.lint: {exc}") from exc
             if problems:
@@ -957,6 +1035,21 @@ class Orchestrator:
         stem = f"{step.step_id}_{step.name}"
         srt = out_dir / f"{stem}.srt"
         write_subtitles(cues, srt)
+        if mode == "soft":
+            track_files = [out_dir / f"{stem}.track0.ass"]
+            write_subtitles(primary, track_files[0])
+            if top is not None:
+                track_files.append(out_dir / f"{stem}.track1.ass")
+                write_subtitles(top, track_files[1])
+            out = out_dir / f"{stem}.mkv"
+            try:
+                mux_subtitles(Path(video), list(zip(track_files, langs)), out)
+            except BurnError as exc:
+                raise _bad(str(exc)) from exc
+            finally:
+                for f in track_files:
+                    f.unlink(missing_ok=True)
+            return [out, srt]
         ass = out_dir / f"{stem}.ass"
         write_subtitles(cues, ass)
         out = out_dir / f"{stem}.mp4"

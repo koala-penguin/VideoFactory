@@ -97,8 +97,8 @@ def test_convert_warns_on_fast_cues_and_rejects_bad_input(tmp_path: Path) -> Non
     same = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--out", str(src)])
     assert same.exit_code != 0 and "same file" in same.output
 
-    vtt = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--out", str(tmp_path / "x.vtt")])
-    assert vtt.exit_code != 0 and ".srt or .ass" in vtt.output
+    txt = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--out", str(tmp_path / "x.txt")])
+    assert txt.exit_code != 0 and ".srt, .ass or .vtt" in txt.output
 
 
 def test_subtitle_group_is_listed_in_vf_help() -> None:
@@ -201,3 +201,91 @@ def test_convert_lint_refuses_to_write_failing_subtitles(tmp_path: Path) -> None
     assert not (tmp_path / "in.ass").exists()
     ok = CliRunner().invoke(main, ["subtitle", "convert", str(src)])
     assert ok.exit_code == 0 and (tmp_path / "in.ass").exists()
+
+
+@pytest.mark.parametrize("value", ["inf", "nan"])
+def test_subtitle_check_rejects_non_finite_limits(tmp_path: Path, value: str) -> None:
+    src = tmp_path / "a.srt"
+    src.write_text("1\n00:00:01,000 --> 00:00:03,000\nhello\n", encoding="utf-8")
+    result = CliRunner().invoke(main, ["subtitle", "check", str(src), "--max-cps", value])
+    assert result.exit_code == 1 and "finite number" in result.output and "Traceback" not in result.output
+
+
+def _srt(tmp_path: Path) -> Path:
+    src = tmp_path / "film.ko.srt"
+    src.write_text(
+        "1\n00:00:10,000 --> 00:00:12,000\n안녕하세요.\n\n2\n00:01:40,000 --> 00:01:42,000\n잘 가요.\n", encoding="utf-8"
+    )
+    return src
+
+
+def test_subtitle_sync_shifts_or_stretches(tmp_path: Path) -> None:
+    src = _srt(tmp_path)
+    runner = CliRunner()
+    one = runner.invoke(main, ["subtitle", "sync", str(src), "--at", "10=11.5"])
+    assert one.exit_code == 0, one.output
+    assert [c.start for c in read_subtitles(tmp_path / "film.ko.synced.srt")] == [11.5, 101.5]
+
+    out = tmp_path / "fixed.ass"
+    two = runner.invoke(main, ["subtitle", "sync", str(src), "--at", "10=10.4", "--at", "1:40=1:44.5", "--out", str(out)])
+    assert two.exit_code == 0, two.output
+    assert [c.start for c in read_subtitles(out)] == [10.4, 104.5]
+
+    for bad, msg in ((["--at", "10"], "NOW=SHOULD"), (["--at", "x=1"], "invalid time"),
+                     (["--at", "10=10", "--at", "10=12"], "different source times"),
+                     (["--at", "1=1", "--at", "2=2", "--at", "3=3"], "one or two")):
+        result = runner.invoke(main, ["subtitle", "sync", str(src), "--out", str(tmp_path / "x.srt"), *bad])
+        assert result.exit_code != 0 and msg in result.output, (bad, result.output)
+    same = runner.invoke(main, ["subtitle", "sync", str(src), "--at", "1=2", "--out", str(src)])
+    assert same.exit_code != 0 and "same file" in same.output
+
+
+def test_subtitle_retime_resets_ends_by_reading_speed(tmp_path: Path) -> None:
+    src = _srt(tmp_path)
+    result = CliRunner().invoke(main, ["subtitle", "retime", str(src), "--min-duration", "0.5"])
+    assert result.exit_code == 0, result.output
+    cues = read_subtitles(tmp_path / "film.ko.retimed.srt")
+    assert [c.start for c in cues] == [10.0, 100.0]
+    assert cues[0].end == pytest.approx(10.0 + 11 / 17, abs=1e-3)  # 5 Hangul (2 columns each) + "." = 11 columns
+
+
+def test_subtitle_merge_and_stats(tmp_path: Path) -> None:
+    import json
+
+    ko = tmp_path / "film.ko.srt"
+    ko.write_text("1\n00:00:01,000 --> 00:00:03,000\n안녕하세요.\n", encoding="utf-8")
+    en = tmp_path / "film.en.srt"
+    en.write_text("1\n00:00:01,000 --> 00:00:03,000\nHello.\n", encoding="utf-8")
+    runner = CliRunner()
+    merged = runner.invoke(main, ["subtitle", "merge", str(ko), str(en)])
+    assert merged.exit_code == 0, merged.output
+    dual = tmp_path / "film.ko.dual.srt"
+    assert [(c.text, c.style) for c in read_subtitles(dual)] == [("안녕하세요.", "Default"), ("Hello.", "Top")]
+    clash = runner.invoke(main, ["subtitle", "merge", str(ko), str(en), "--out", str(en)])
+    assert clash.exit_code != 0 and "same file" in clash.output
+
+    text = runner.invoke(main, ["subtitle", "stats", str(dual)])
+    assert text.exit_code == 0 and "2 cues (0 titles)" in text.output
+    data = json.loads(runner.invoke(main, ["subtitle", "stats", "--json", str(dual)]).output)
+    assert data[str(dual)]["styles"] == ["Default", "Top"]
+
+
+def test_subtitle_convert_to_and_from_webvtt(tmp_path: Path) -> None:
+    src = tmp_path / "film.ko.srt"
+    src.write_text("1\n00:00:00,000 --> 00:00:03,000\n{\\an7}서울\n\n2\n00:00:01,000 --> 00:00:03,000\n안녕 & <잘 가>\n", encoding="utf-8")
+    runner = CliRunner()
+    vtt = tmp_path / "film.ko.vtt"
+    to_vtt_result = runner.invoke(main, ["subtitle", "convert", str(src), "--out", str(vtt)])
+    assert to_vtt_result.exit_code == 0, to_vtt_result.output
+    text = vtt.read_text(encoding="utf-8")
+    assert text.startswith("WEBVTT\n") and "line:0 position:4% align:start" in text and "&amp; &lt;잘 가&gt;" in text
+    back = runner.invoke(main, ["subtitle", "convert", str(vtt)])  # .vtt -> .srt by default
+    assert back.exit_code == 0, back.output
+    assert read_subtitles(tmp_path / "film.ko.srt") == read_subtitles(vtt)
+    script = tmp_path / "lines.txt"
+    script.write_text("@title Busan\nHello there.\n", encoding="utf-8")
+    built = runner.invoke(main, ["subtitle", "build", str(script), "--format", "vtt", "--lang", "en"])
+    assert built.exit_code == 0, built.output
+    assert sorted(c.style for c in read_subtitles(tmp_path / "lines.en.vtt")) == ["Default", "Title"]
+    stats = runner.invoke(main, ["subtitle", "check", str(vtt)])
+    assert stats.exit_code == 0, stats.output

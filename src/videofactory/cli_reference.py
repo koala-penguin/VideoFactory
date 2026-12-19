@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+
 import click
 
 from .cli import main
@@ -35,7 +37,8 @@ def render() -> str:
         ctx = click.Context(cmd, info_name=" ".join(path))
         usage = cmd.get_usage(ctx).replace("Usage: ", "", 1)
         parts.append(f"\n## `{' '.join(path)}`\n")
-        doc = (cmd.help or "").strip()
+        # cleandoc: Python 3.13 strips docstring indentation at compile time, 3.11/3.12 don't.
+        doc = inspect.cleandoc(cmd.help or "")
         if doc:
             parts.append(f"\n{click.unstyle(doc)}\n")
         parts.append(f"\n```text\n{usage}\n```\n")

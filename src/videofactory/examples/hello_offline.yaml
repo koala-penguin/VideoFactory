@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://github.com/koala-penguin/VideoFactory/raw/main/docs/manifest.schema.json
 # No-login offline demo: renders a short MP4 end to end with zero browser logins,
 # zero cloud credits, no GPU and no network. Only FFmpeg (on PATH) and Pillow are used.
 #

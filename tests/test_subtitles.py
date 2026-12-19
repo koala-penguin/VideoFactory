@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -263,7 +264,8 @@ def test_write_and_read_files_by_suffix(tmp_path: Path) -> None:
         (round(c.start, 2), round(c.end, 2), c.text) for c in cues
     ]
     with pytest.raises(SubtitleError):
-        write_subtitles(cues, tmp_path / "demo.vtt")
+        write_subtitles(cues, tmp_path / "demo.txt")
+    assert read_subtitles(write_subtitles(cues, tmp_path / "demo.vtt")) == cues
     with pytest.raises(SubtitleError):
         write_subtitles(cues, tmp_path / "demo.srt", width=1280)
     (tmp_path / "bad.txt").write_text("x", encoding="utf-8")
@@ -344,14 +346,14 @@ def test_srt_keeps_location_titles_top_left_with_an7() -> None:
 
 
 def test_srt_an7_tag_edge_cases() -> None:
-    # Only a leading {\an7} marks a title; other tags and later positions stay as text.
+    # Only a leading {\an7} (title) or {\an8} (top line) is read as a style; later tags stay text.
     parsed = parse_srt(
         "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}top centre\n\n"
         "2\n00:00:03,000 --> 00:00:04,000\nsay {\\an7} here\n\n"
         "3\n00:00:05,000 --> 00:00:06,000\n{\\an7} Busan\n"
     )
     assert [(c.text, c.style) for c in parsed] == [
-        ("{\\an8}top centre", "Default"),
+        ("top centre", "Top"),
         ("say {\\an7} here", "Default"),
         ("Busan", "Title"),
     ]
@@ -389,3 +391,158 @@ def test_lint_cues_uses_check_defaults_and_can_turn_limits_off() -> None:
     for bad in (float("nan"), float("inf"), float("-inf")):
         with pytest.raises(SubtitleError, match="max_width"):
             lint_cues(flash, max_width=bad)
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+def test_lint_cues_rejects_non_finite_limits(bad: float) -> None:
+    from videofactory.subtitles import lint_cues
+
+    for key in ("max_cps", "max_width", "max_lines", "min_duration"):
+        with pytest.raises(SubtitleError, match="finite number"):
+            lint_cues([Cue(0.0, 2.0, "ok")], **{key: bad})
+
+
+def test_script_pause_and_hold() -> None:
+    cues = parse_script("Hello there.\n@pause 2\nAfter the pause.\n@hold 4\nHeld line.\nNormal again.")
+    assert [(c.start, c.end, c.text) for c in cues] == [
+        (0.0, 1.0, "Hello there."),
+        (3.12, 4.12, "After the pause."),
+        (4.24, 8.24, "Held line."),
+        (8.36, 9.36, "Normal again."),
+    ]
+    # @pause also works with clock syntax, and @at still may not go backwards past a hold.
+    assert parse_script("@pause 0:01.5\nHi.")[0].start == 1.5
+    with pytest.raises(SubtitleError, match="Line 3: @at 1 is before"):
+        parse_script("@hold 5\nLong.\n@at 1\nNext.")
+
+
+@pytest.mark.parametrize(
+    ("script", "message"),
+    [
+        ("@pause\nHi.", "Line 1: use '@pause <seconds>'"),
+        ("@hold(2) 3\nHi.", "Line 1: use '@hold <seconds>'"),
+        ("@pause 0\nHi.", "Line 1: @pause needs a positive time"),
+        ("@pause soon\nHi.", "Line 1"),
+        ("Hi.\n@hold 3", "@hold must be followed by a subtitle line"),
+        ("@wait 3\nHi.", "use @at, @pause, @hold or @title"),
+    ],
+)
+def test_script_pause_and_hold_errors(script: str, message: str) -> None:
+    with pytest.raises(SubtitleError, match=re.escape(message) if message.startswith(("Line", "use")) else message):
+        parse_script(script)
+
+
+def test_parse_time_accepts_clock_and_srt_forms() -> None:
+    from videofactory.subtitles import parse_time
+
+    assert parse_time("12.5") == 12.5 and parse_time("1:02.5") == 62.5 and parse_time("00:01:02,500") == 62.5
+    with pytest.raises(SubtitleError, match="invalid time"):
+        parse_time("1:75")
+
+
+def test_stretch_cues_fixes_drift_between_two_sync_points() -> None:
+    from videofactory.subtitles import stretch_cues
+
+    cues = [Cue(10.0, 12.0, "a"), Cue(55.0, 57.0, "mid"), Cue(100.0, 102.0, "b")]
+    out = stretch_cues(cues, (10.0, 10.4), (100.0, 104.5))
+    assert [(c.start, c.text) for c in out] == [(10.4, "a"), (57.45, "mid"), (104.5, "b")]
+    assert out[0].end == pytest.approx(12.491, abs=1e-3)
+    # 25 fps subtitles on a 23.976 fps video: everything later by 25/23.976.
+    film = stretch_cues([Cue(0.0, 1.0, "x"), Cue(600.0, 601.0, "y")], (0.0, 0.0), (600.0, 600.0 * 25 / 23.976))
+    assert film[1].start == pytest.approx(625.626, abs=1e-3)
+    # Cues pushed before 0 are clipped or dropped.
+    early = stretch_cues([Cue(0.5, 1.0, "gone"), Cue(1.0, 3.0, "clipped")], (2.0, 0.0), (10.0, 8.0))
+    assert [(c.start, c.end, c.text) for c in early] == [(0.0, 1.0, "clipped")]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "message"),
+    [
+        ((10.0, 10.0), (10.0, 12.0), "different source times"),
+        ((10.0, 20.0), (20.0, 15.0), "reverse"),
+        ((0.0, 0.0), (10.0, 30.0), "x3.000"),
+        ((0.0, float("nan")), (10.0, 10.0), "finite"),
+    ],
+)
+def test_stretch_cues_rejects_bad_sync_points(first, second, message) -> None:
+    from videofactory.subtitles import stretch_cues
+
+    with pytest.raises(SubtitleError, match=message):
+        stretch_cues([Cue(1.0, 2.0, "a")], first, second)
+
+
+def test_retime_cues_keeps_starts_and_never_overlaps() -> None:
+    from videofactory.subtitles import retime_cues
+
+    title = location_title("서울", 0.0, 3.0)
+    cues = [
+        Cue(0.0, 5.0, "짧다"),
+        Cue(5.05, 6.0, "이 문장은 꽤 길어서 읽는 데 시간이 조금 더 걸립니다"),
+        Cue(7.0, 7.5, "next"),
+        title,
+    ]
+    out = retime_cues(cues)
+    by_text = {c.text: c for c in out}
+    assert by_text["짧다"].end == 1.0  # min duration
+    assert by_text["이 문장은 꽤 길어서 읽는 데 시간이 조금 더 걸립니다"].end == 6.88  # stops 0.12 s before "next"
+    assert by_text["next"].start == 7.0 and by_text["서울"] == title
+    assert [c.start for c in out] == sorted(c.start for c in cues)
+    assert validate_cues(out) == []
+    with pytest.raises(SubtitleError, match="cps"):
+        retime_cues(cues, cps=0)
+
+
+def test_merge_dual_puts_second_language_on_top() -> None:
+    from videofactory.subtitles import TOP_STYLE, merge_dual
+
+    ko = [location_title("서울", 0.0, 3.0), Cue(1.0, 3.0, "안녕하세요.")]
+    en = [Cue(1.0, 3.0, "Hello."), location_title("Seoul", 0.0, 3.0)]
+    merged = merge_dual(ko, en)
+    assert [(c.text, c.style) for c in merged] == [("서울", "Title"), ("안녕하세요.", "Default"), ("Hello.", TOP_STYLE)]
+    assert validate_cues(merged) == []  # same times on different styles don't count as overlap
+    srt = to_srt(merged)
+    assert "{\\an8}Hello." in srt and parse_srt(srt) == merged
+    ass = to_ass(merged, height=1080)
+    top = next(line for line in ass.splitlines() if line.startswith("Style: Top,"))
+    assert top.split(",")[18] == "8" and top.split(",")[2] == str(round(54 * 0.85))  # top-centre, 85% size
+    assert [(c.text, c.style) for c in parse_ass(ass)] == [(c.text, c.style) for c in merged]
+    assert "Style: Top," not in to_ass(ko)
+
+
+def test_subtitle_stats() -> None:
+    from videofactory.subtitles import subtitle_stats
+
+    cues = [location_title("T", 0.0, 3.0), Cue(1.0, 2.0, "가나다라마"), Cue(3.0, 5.0, "ab\ncd")]
+    st = subtitle_stats(cues)
+    assert st["cues"] == 3 and st["titles"] == 1 and st["styles"] == ["Default", "Title"]
+    assert st["first_start"] == 0.0 and st["last_end"] == 5.0 and st["on_screen_s"] == 3.0
+    assert st["max_cps"] == 10.0 and st["fastest_cues"] == [2, 3] and st["mean_cps"] == 6.0
+    assert st["widest_line"] == 10 and st["max_lines"] == 2
+    empty = subtitle_stats([])
+    assert empty["cues"] == 0 and empty["mean_cps"] is None and empty["first_start"] is None
+
+
+def test_webvtt_round_trip_and_parsing() -> None:
+    from videofactory.subtitles import format_vtt_time, merge_dual, parse_vtt, parse_vtt_time, to_vtt
+
+    assert format_vtt_time(3725.5) == "01:02:05.500"
+    assert parse_vtt_time("02:05.500") == 125.5 and parse_vtt_time("1:02:05.500") == 3725.5
+    with pytest.raises(SubtitleError):
+        parse_vtt_time("02:05,500")
+    cues = merge_dual([location_title("서울", 0.0, 3.0), Cue(1.0, 3.0, "a < b & c\nline two")], [Cue(1.0, 3.0, "Hello.")])
+    assert parse_vtt(to_vtt(cues)) == sorted(cues, key=lambda c: (c.start, c.end))
+
+    parsed = parse_vtt(
+        "\ufeffWEBVTT - a title\r\n\r\nNOTE written by hand\r\nsecond note line\r\n\r\n"
+        "STYLE\r\n::cue { color: yellow }\r\n\r\n"
+        "intro\r\n00:01.000 --> 00:02.500 align:center\r\n<v Mina><b>Hi</b> &amp; bye&nbsp;now</v>\r\n\r\n"
+        "00:00:03.000 --> 00:00:04.000 line:0%\r\nOn top\r\n"
+    )
+    assert [(c.start, c.end, c.text, c.style) for c in parsed] == [
+        (1.0, 2.5, "Hi & bye now", "Default"),
+        (3.0, 4.0, "On top", "Top"),
+    ]
+    with pytest.raises(SubtitleError, match="WEBVTT"):
+        parse_vtt("1\n00:00:01,000 --> 00:00:02,000\nnot vtt\n")
+    with pytest.raises(SubtitleError, match="start --> end"):
+        parse_vtt("WEBVTT\n\nid\nno timing here\n")

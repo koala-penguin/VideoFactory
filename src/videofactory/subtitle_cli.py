@@ -2,23 +2,46 @@
 
 from __future__ import annotations
 
+import json
 import math
+import re
+import shutil
 from pathlib import Path
+from typing import Any
 
 import click
 
-from .subtitle_burn import X264_PRESETS, BurnError, burn_subtitles
+from .subtitle_burn import (
+    X264_PRESETS,
+    BurnError,
+    burn_subtitles,
+    extract_subtitles,
+    mux_subtitles,
+    preview_frame,
+    subtitle_tracks,
+    video_duration,
+)
 from .subtitles import (
     DEFAULT_CPS,
     DEFAULT_MAX_LINES,
     DEFAULT_MAX_WIDTH,
     LINT_DEFAULTS,
     Cue,
+    SHEET_SUFFIXES,
+    SUBTITLE_SUFFIXES,
     SubtitleError,
+    cues_to_sheet,
+    fix_cues,
     lint_cues,
+    merge_dual,
     parse_script,
+    parse_sheet,
+    parse_time,
     read_subtitles,
+    retime_cues,
     shift_cues,
+    stretch_cues,
+    subtitle_stats,
     validate_cues,
     write_subtitles,
 )
@@ -57,7 +80,7 @@ def _write(cues: list[Cue], out: Path, fmt: str, width: int, height: int, font: 
 def _format_of(out: Path | None, fmt: str | None, default: str) -> str:
     if fmt:
         return fmt
-    if out is not None and out.suffix.lower() in (".srt", ".ass"):
+    if out is not None and out.suffix.lower() in SUBTITLE_SUFFIXES:
         return out.suffix.lower()[1:]
     return default
 
@@ -83,8 +106,8 @@ def subtitle() -> None:
 @subtitle.command("build")
 @click.argument("script", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
-              help="Output file (.srt or .ass). Defaults to SCRIPT's name with the language and format suffix.")
-@click.option("--format", "fmt", type=click.Choice(["srt", "ass"]), default=None, help="Output format (default: from --out, else srt).")
+              help="Output file (.srt, .ass or .vtt). Defaults to SCRIPT's name with the language and format suffix.")
+@click.option("--format", "fmt", type=click.Choice(["srt", "ass", "vtt"]), default=None, help="Output format (default: from --out, else srt).")
 @click.option("--lang", default=None, help="Language tag for the default file name, e.g. ko -> film.ko.srt.")
 @click.option("--start", default=0.0, show_default=True, type=click.FloatRange(min=0), help="First cue start (seconds).")
 @click.option("--cps", default=DEFAULT_CPS, show_default=True, type=click.FloatRange(min=0, min_open=True),
@@ -98,6 +121,8 @@ def subtitle() -> None:
 @click.option("--max-lines", default=DEFAULT_MAX_LINES, show_default=True, type=click.IntRange(min=1), help="Lines per cue.")
 @click.option("--lint", is_flag=True,
               help="Run the `vf subtitle check` limits on the result and write nothing if any fail.")
+@click.option("--column", default="text", show_default=True,
+              help="For a .csv/.tsv sheet: the column that holds the subtitle text, e.g. translation.")
 @_with_ass_options
 def subtitle_build(
     script: Path,
@@ -113,6 +138,7 @@ def subtitle_build(
     max_width: int,
     max_lines: int,
     lint: bool,
+    column: str,
     width: int,
     height: int,
     font: str,
@@ -120,7 +146,12 @@ def subtitle_build(
     """Time a plain-text SCRIPT by reading speed.
 
     One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
-    '@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title (ASS output).
+    '@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title; '@pause 1.5' leaves
+    a silent gap; '@hold 4' shows the next line for exactly 4 seconds. Start a line with '\\#' or
+    '\\@' to show a literal '#' or '@'.
+
+    A .csv or .tsv SCRIPT is read as a dialogue sheet: a header row with a 'text' column and
+    optional 'start', 'hold' and 'kind' (line or title) columns; other columns are ignored.
     """
     fmt = _format_of(out_file, fmt, "srt")
     out = out_file or default_output_path(script, fmt, lang)
@@ -132,11 +163,15 @@ def subtitle_build(
         text = script.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as exc:
         raise click.ClickException(f"{script}: not UTF-8 text ({exc.reason})") from exc
+    options: dict[str, float] = {
+        "start": start, "title_duration": title_duration, "cps": cps, "min_duration": min_duration,
+        "max_duration": max_duration, "gap": gap, "max_width": max_width, "max_lines": max_lines,
+    }
+    delimiter = SHEET_SUFFIXES.get(script.suffix.lower())
     try:
-        cues = parse_script(
-            text, start=start, title_duration=title_duration, cps=cps, min_duration=min_duration,
-            max_duration=max_duration, gap=gap, max_width=max_width, max_lines=max_lines,
-        )
+        if delimiter is None and column != "text":
+            raise click.BadParameter("only a .csv or .tsv sheet has columns", param_hint="--column")
+        cues = parse_script(text, **options) if delimiter is None else parse_sheet(text, delimiter, column, **options)
     except SubtitleError as exc:
         raise click.ClickException(f"{script}: {exc}") from exc
     if not cues:
@@ -151,9 +186,13 @@ def subtitle_build(
 
 
 @subtitle.command("convert")
-@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("source", type=click.Path(exists=True, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
-              help="Output file (.srt or .ass). Defaults to SOURCE with the other format's suffix.")
+              help="Output file (.srt, .ass or .vtt). Defaults to SOURCE with the other format's suffix.")
+@click.option("--to", "to_fmt", type=click.Choice(["srt", "ass", "vtt"]), default=None,
+              help="Output format by name; needed when SOURCE is a folder.")
+@click.option("--out-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="For a folder SOURCE: where to write (default: next to each file, keeping subfolders).")
 @click.option("--shift", default=0.0, show_default=True, type=float, help="Move every cue by this many seconds (negative = earlier).")
 @click.option("--max-cps", default=None, type=click.FloatRange(min=0, min_open=True), help="Warn about cues read faster than this.")
 @click.option("--lint", is_flag=True,
@@ -162,6 +201,8 @@ def subtitle_build(
 def subtitle_convert(
     source: Path,
     out_file: Path | None,
+    to_fmt: str | None,
+    out_dir: Path | None,
     shift: float,
     max_cps: float | None,
     lint: bool,
@@ -169,9 +210,44 @@ def subtitle_convert(
     height: int,
     font: str,
 ) -> None:
-    """Convert SOURCE between .srt and .ass, optionally shifting all cues in time."""
+    """Convert SOURCE between .srt, .ass and .vtt, optionally shifting all cues in time.
+
+    SOURCE may be a folder: every .srt/.ass/.vtt under it that isn't already in the --to format is
+    converted, next to the original or under --out-dir with the same subfolders.
+    """
     if not math.isfinite(shift):
         raise click.BadParameter("must be a finite number of seconds", param_hint="--shift")
+    if source.is_dir():
+        if to_fmt is None:
+            raise click.BadParameter("say which format to write, e.g. --to vtt", param_hint="--to")
+        if out_file is not None:
+            raise click.BadParameter("use --out-dir for a folder", param_hint="--out")
+        done = 0
+        for path in _expand_folders((source,)):
+            if path.suffix.lower() == f".{to_fmt}":
+                continue
+            rel = path.relative_to(source).with_suffix(f".{to_fmt}")
+            target = (out_dir / rel) if out_dir is not None else path.with_suffix(f".{to_fmt}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            cues = _read_or_fail(path)
+            if shift:
+                cues = shift_cues(cues, shift)
+            if lint:
+                problems = lint_cues(cues)
+                for problem in problems:
+                    click.echo(f"{path}: {problem}", err=True)
+                if problems:
+                    raise click.ClickException(f"{path}: {len(problems)} lint problem(s); stopped before writing it")
+            _write(cues, target, to_fmt, width, height, font, max_cps=max_cps)
+            done += 1
+        click.echo(f"Converted {done} file(s) to .{to_fmt}")
+        return
+    if out_dir is not None:
+        raise click.BadParameter("--out-dir is for a folder SOURCE; use --out", param_hint="--out-dir")
+    if out_file is None and to_fmt is not None:
+        out_file = source.with_suffix(f".{to_fmt}")
+    elif out_file is not None and to_fmt is not None and out_file.suffix.lower() != f".{to_fmt}":
+        raise click.BadParameter(f"output {out_file.name} does not end in .{to_fmt}", param_hint="--out")
     try:
         cues = read_subtitles(source)
     except (SubtitleError, UnicodeDecodeError) as exc:
@@ -180,8 +256,8 @@ def subtitle_convert(
         other = "ass" if source.suffix.lower() == ".srt" else "srt"
         out_file = source.with_suffix(f".{other}")
     fmt = out_file.suffix.lower()[1:]
-    if fmt not in ("srt", "ass"):
-        raise click.BadParameter("output must end in .srt or .ass", param_hint="--out")
+    if f".{fmt}" not in SUBTITLE_SUFFIXES:
+        raise click.BadParameter("output must end in .srt, .ass or .vtt", param_hint="--out")
     if out_file.resolve() == source.resolve() and shift == 0:
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     if shift:
@@ -196,7 +272,7 @@ def subtitle_convert(
 
 
 @subtitle.command("check")
-@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
 @click.option("--max-cps", default=LINT_DEFAULTS["max_cps"], show_default=True, type=click.FloatRange(min=0),
               help="Reading speed limit in columns/s (CJK characters count 2); 0 turns it off.")
 @click.option("--max-width", default=int(LINT_DEFAULTS["max_width"]), show_default=True, type=click.IntRange(min=0),
@@ -205,34 +281,409 @@ def subtitle_convert(
               help="Most lines per cue; 0 turns it off.")
 @click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
               help="Shortest time on screen in seconds; 0 turns it off.")
+@click.option("--video", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
+              help="Also flag cues that run past the end of this video.")
+@click.option("--format", "out_format", type=click.Choice(["text", "json", "github"]), default="text",
+              show_default=True,
+              help="json: one report for all FILES; github: workflow-command annotations for GitHub Actions.")
+@click.option("--column", default="text", show_default=True,
+              help="For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).")
 def subtitle_check(
-    files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float
+    files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float,
+    video: Path | None, out_format: str, column: str,
 ) -> None:
-    """Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
+    """Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
 
-    Exits with status 1 when any file has a problem, so it can guard a CI job.
+    FILES may be .srt, .ass, .vtt or a .csv/.tsv dialogue sheet (timed at the default reading
+    speed, as `vf subtitle build` would).
+
+    Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
+    that start or end after the video's end are flagged too. `--format github` prints each problem
+    as an error annotation, shown on the pull request's changed files. A folder stands for every
+    .srt, .ass and .vtt file under it.
     """
+    files = _expand_folders(files)
     failed = 0
+    length: float | None = None
+    report: list[dict[str, object]] = []
     for path in files:
         try:
-            cues = read_subtitles(path)
+            delimiter = SHEET_SUFFIXES.get(path.suffix.lower())
+            if delimiter is not None:
+                cues = parse_sheet(path.read_text(encoding="utf-8-sig"), delimiter, column)
+            else:
+                cues = read_subtitles(path)
         except (SubtitleError, UnicodeDecodeError) as exc:
-            click.echo(f"{path}: error: {exc}", err=True)
+            _report_problems(out_format, report, path, [], [f"error: {exc}"], 0)
             failed += 1
             continue
-        problems = lint_cues(
-            cues, max_cps=max_cps, max_width=max_width, max_lines=max_lines, min_duration=min_duration
-        )
+        try:
+            problems = lint_cues(
+                cues, max_cps=max_cps, max_width=max_width, max_lines=max_lines, min_duration=min_duration
+            )
+        except SubtitleError as exc:
+            raise click.ClickException(str(exc)) from exc
         if not cues:
             problems.append("no cues")
-        for problem in problems:
-            click.echo(f"{path}: {problem}")
+        if video is not None:
+            if length is None:
+                try:
+                    length = video_duration(video)
+                except BurnError as exc:
+                    raise click.ClickException(str(exc)) from exc
+            for index, cue in enumerate(cues, start=1):
+                if cue.start >= length:
+                    problems.append(f"Cue {index} starts at {cue.start:.3f}s, after the video ends ({length:.3f}s)")
+                elif cue.end > length + 0.05:
+                    problems.append(f"Cue {index} ends at {cue.end:.3f}s, after the video ends ({length:.3f}s)")
+        _report_problems(out_format, report, path, cues, problems, len(cues))
         if problems:
             failed += 1
-        else:
-            click.echo(f"{path}: OK ({len(cues)} cues)")
+    if out_format == "json":
+        click.echo(json.dumps({"ok": not failed, "files": report}, indent=2, ensure_ascii=False))
     if failed:
         raise SystemExit(1)
+
+
+_CUE_REF = re.compile(r"^Cue (\d+)")
+_CHECKED_IN_FOLDERS = (".srt", ".ass", ".ssa", ".vtt")
+
+
+def _expand_folders(paths: tuple[Path, ...]) -> tuple[Path, ...]:
+    """Files as given; a folder becomes its subtitle files (recursively, sorted)."""
+    out: list[Path] = []
+    for path in paths:
+        if path.is_dir():
+            found = sorted(p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in _CHECKED_IN_FOLDERS)
+            if not found:
+                raise click.ClickException(f"{path}: no .srt, .ass or .vtt files in this folder")
+            out += found
+        else:
+            out.append(path)
+    return tuple(out)
+
+
+def cue_line_numbers(path: Path, count: int) -> list[int] | None:
+    """The line where each cue starts in an .srt/.vtt (its timing line) or .ass (its Dialogue line).
+
+    Returns None when the file's cue lines don't match the ``count`` parsed cues one to one (for
+    example a sheet, or an SRT block the reader skipped), so no line is ever guessed.
+    """
+    ext = path.suffix.lower()
+    if ext not in (".srt", ".vtt", ".ass", ".ssa"):
+        return None
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if ext in (".ass", ".ssa"):
+        found = [n for n, line in enumerate(lines, start=1) if line.lstrip().lower().startswith("dialogue:")]
+    else:
+        found = [n for n, line in enumerate(lines, start=1) if "-->" in line]
+    return found if len(found) == count else None
+
+
+def _gh_escape(text: str, *, prop: bool = False) -> str:
+    text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+def _report_problems(
+    out_format: str, report: list[dict[str, object]], path: Path, cues: list[Cue], problems: list[str], count: int
+) -> None:
+    """Print one file's check result as text or a GitHub annotation, or add it to the JSON report."""
+    items = []
+    line_of = cue_line_numbers(path, len(cues)) if cues else None
+    for problem in problems:
+        match = _CUE_REF.match(problem)
+        index = int(match.group(1)) if match else None
+        known = index is not None and 0 < index <= len(cues)
+        start = cues[index - 1].start if known else None
+        line = line_of[index - 1] if known and line_of else None
+        items.append({"cue": index, "start": start, "line": line, "message": problem})
+    if out_format == "json":
+        report.append({"file": str(path), "cues": count, "problems": items})
+        return
+    for item in items:
+        if out_format == "github":
+            at = f" (at {item['start']:.3f}s)" if item["start"] is not None else ""
+            where = f",line={item['line']}" if item["line"] is not None else ""
+            click.echo(f"::error file={_gh_escape(str(path), prop=True)}{where},title=Subtitle check::"
+                       f"{_gh_escape(str(item['message']) + at)}")
+        else:
+            click.echo(f"{path}: {item['message']}", err=str(item["message"]).startswith("error: "))
+    if not items and out_format == "text":
+        click.echo(f"{path}: OK ({count} cues)")
+
+
+def _derived_output(source: Path, out_file: Path | None, tag: str) -> tuple[Path, str]:
+    out = out_file or source.with_name(f"{source.stem}.{tag}{source.suffix}")
+    fmt = out.suffix.lower()[1:]
+    if f".{fmt}" not in SUBTITLE_SUFFIXES:
+        raise click.BadParameter("output must end in .srt, .ass or .vtt", param_hint="--out")
+    if out.resolve() == source.resolve():
+        raise click.BadParameter("output is the same file as the input", param_hint="--out")
+    return out, fmt
+
+
+def _read_or_fail(source: Path) -> list[Cue]:
+    try:
+        return read_subtitles(source)
+    except (SubtitleError, UnicodeDecodeError) as exc:
+        raise click.ClickException(f"{source}: {exc}") from exc
+
+
+@subtitle.command("fix")
+@click.argument("source", type=click.Path(exists=True, path_type=Path))
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output file (default: SOURCE with .fixed before the extension).")
+@click.option("--in-place", is_flag=True,
+              help="Overwrite an .srt or .vtt SOURCE, keeping the original as SOURCE.bak (nothing is written if no cue changes).")
+@click.option("--out-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="For a folder SOURCE: write fixed copies here, keeping names and subfolders.")
+@click.option("--gap", default=0.12, show_default=True, type=click.FloatRange(min=0),
+              help="Seconds left between a trimmed cue and the next one.")
+@click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
+              help="Hold cues at least this long where there's room; 0 turns it off.")
+@click.option("--max-cps", default=LINT_DEFAULTS["max_cps"], show_default=True, type=click.FloatRange(min=0),
+              help="Hold fast cues long enough to read at this speed where there's room; 0 turns it off.")
+@_with_ass_options
+def subtitle_fix_cmd(
+    source: Path, out_file: Path | None, in_place: bool, out_dir: Path | None, gap: float, min_duration: float,
+    max_cps: float, width: int, height: int, font: str,
+) -> None:
+    """Fix overlapping, flashing and too-fast cues in SOURCE without moving any start time.
+
+    A cue that runs into the next one is trimmed to end --gap seconds before it; a cue that is too
+    short or too fast to read is held longer where the next cue leaves room. Prints each change,
+    then whatever `vf subtitle check` would still report. SOURCE may be a folder, with --in-place
+    (its .srt and .vtt files) or --out-dir.
+    """
+    limits = {"gap": gap, "min_duration": min_duration, "max_cps": max_cps}
+    ass = {"width": width, "height": height, "font": font}
+    if source.is_dir():
+        if out_file is not None:
+            raise click.BadParameter("use --out-dir or --in-place for a folder", param_hint="--out")
+        if in_place == (out_dir is not None):
+            raise click.BadParameter("give either --in-place or --out-dir for a folder", param_hint="--in-place")
+        if out_dir is not None and out_dir.resolve() == source.resolve():
+            raise click.BadParameter("--out-dir is the source folder; use --in-place", param_hint="--out-dir")
+        for path in _expand_folders((source,)):
+            if in_place and path.suffix.lower() not in (".srt", ".vtt"):
+                click.echo(f"{path}: skipped; only .srt and .vtt files are fixed in place")
+                continue
+            target = path if out_dir is None else out_dir / path.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _fix_file(path, target, in_place, limits, ass, label=f"{path}: ")
+        return
+    if out_dir is not None:
+        raise click.BadParameter("--out-dir is for a folder SOURCE; use --out", param_hint="--out-dir")
+    if in_place:
+        if out_file is not None:
+            raise click.BadParameter("use either --in-place or --out", param_hint="--in-place")
+        if source.suffix.lower() not in (".srt", ".vtt"):
+            # Re-writing ASS would replace its own styles and resolution; a sheet has no timing to fix.
+            raise click.BadParameter("only .srt and .vtt files can be fixed in place; pass --out", param_hint="--in-place")
+        out = source
+    else:
+        if out_file is not None and out_file.suffix.lower() in SHEET_SUFFIXES:
+            raise click.BadParameter("write .srt, .ass or .vtt; use `vf subtitle sheet` for a sheet", param_hint="--out")
+        if out_file is not None and out_file.resolve() == source.resolve():
+            raise click.BadParameter("output is the same file as the input; use --in-place", param_hint="--out")
+        default = source.with_suffix(".srt") if source.suffix.lower() in SHEET_SUFFIXES else source
+        out, _fmt = _derived_output(default, out_file, "fixed")
+    _fix_file(source, out, in_place, limits, ass, label="")
+
+
+def _fix_file(
+    source: Path, out: Path, in_place: bool, limits: dict[str, float], ass: dict[str, Any], *, label: str
+) -> None:
+    """Fix one file for `vf subtitle fix` and report the changes; ``label`` prefixes each line."""
+    fmt = out.suffix.lower()[1:]
+    min_duration, max_cps = limits["min_duration"], limits["max_cps"]
+    try:
+        original = _read_or_fail(source)
+        fixed, notes = fix_cues(original, gap=limits["gap"], min_duration=min_duration or None, max_cps=max_cps or None)
+    except SubtitleError as exc:
+        raise click.ClickException(f"{label}{exc}") from exc
+    for note in notes:
+        click.echo(f"{label}{note}")
+    if in_place:
+        if fixed == original:
+            click.echo(f"Nothing to fix; left {source} as it was")
+            return
+        backup = source.with_name(source.name + ".bak")
+        shutil.copy2(source, backup)
+        click.echo(f"Kept the original as {backup}")
+    try:
+        write_subtitles(fixed, out, **_ass_options(fmt, ass["width"], ass["height"], ass["font"]))
+    except SubtitleError as exc:
+        raise click.ClickException(f"{label}{exc}") from exc
+    left = lint_cues(fixed, min_duration=min_duration, max_cps=max_cps)
+    click.echo(f"Wrote {len(fixed)} cues with {len(notes)} change(s): {out}")
+    for problem in left:
+        click.echo(f"{label}still: {problem}", err=True)
+
+
+@subtitle.command("sync")
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--at", "points", multiple=True, required=True, metavar="NOW=SHOULD",
+              help="A sync point: a subtitle that starts at NOW should start at SHOULD (e.g. 1:02.5=1:03.1). "
+                   "One point shifts everything; two (near the start and near the end) also fix drift.")
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output file (.srt, .ass or .vtt). Defaults to SOURCE with .synced before the suffix.")
+@_with_ass_options
+def subtitle_sync(source: Path, points: tuple[str, ...], out_file: Path | None, width: int, height: int, font: str) -> None:
+    """Fix subtitles that are early, late or drifting against the video."""
+    if len(points) > 2:
+        raise click.BadParameter("give one or two sync points", param_hint="--at")
+    pairs = []
+    for point in points:
+        now, sep, should = point.partition("=")
+        if not sep:
+            raise click.BadParameter(f"{point!r}: use NOW=SHOULD, e.g. 62.5=63.1", param_hint="--at")
+        try:
+            pairs.append((parse_time(now), parse_time(should)))
+        except SubtitleError as exc:
+            raise click.BadParameter(str(exc), param_hint="--at") from exc
+    out, fmt = _derived_output(source, out_file, "synced")
+    cues = _read_or_fail(source)
+    try:
+        if len(pairs) == 1:
+            cues = shift_cues(cues, pairs[0][1] - pairs[0][0])
+        else:
+            cues = stretch_cues(cues, pairs[0], pairs[1])
+    except SubtitleError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _write(cues, out, fmt, width, height, font, max_cps=None)
+
+
+@subtitle.command("retime")
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output file (.srt, .ass or .vtt). Defaults to SOURCE with .retimed before the suffix.")
+@click.option("--cps", default=DEFAULT_CPS, show_default=True, type=click.FloatRange(min=0, min_open=True),
+              help="Reading speed in columns/second (a wide CJK character counts as 2).")
+@click.option("--min-duration", default=1.0, show_default=True, type=click.FloatRange(min=0, min_open=True))
+@click.option("--max-duration", default=7.0, show_default=True, type=click.FloatRange(min=0, min_open=True))
+@click.option("--gap", default=0.12, show_default=True, type=click.FloatRange(min=0))
+@_with_ass_options
+def subtitle_retime(
+    source: Path, out_file: Path | None, cps: float, min_duration: float, max_duration: float, gap: float,
+    width: int, height: int, font: str,
+) -> None:
+    """Keep each subtitle's start and reset its end by reading speed, e.g. after translating."""
+    out, fmt = _derived_output(source, out_file, "retimed")
+    cues = _read_or_fail(source)
+    try:
+        cues = retime_cues(cues, cps=cps, min_duration=min_duration, max_duration=max_duration, gap=gap)
+    except SubtitleError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _write(cues, out, fmt, width, height, font, max_cps=None)
+
+
+@subtitle.command("merge")
+@click.argument("primary", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("secondary", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output file (.srt, .ass or .vtt). Defaults to PRIMARY with .dual before the suffix.")
+@_with_ass_options
+def subtitle_merge(
+    primary: Path, secondary: Path, out_file: Path | None, width: int, height: int, font: str
+) -> None:
+    """Make one dual-language file: PRIMARY at the bottom, SECONDARY at the top.
+
+    Location titles come from PRIMARY only. In .srt output the second language is marked with
+    the {\\an8} tag, which VLC, mpv and libass show top-centre.
+    """
+    out, fmt = _derived_output(primary, out_file, "dual")
+    if out.resolve() == secondary.resolve():
+        raise click.BadParameter("output is the same file as an input", param_hint="--out")
+    cues = merge_dual(_read_or_fail(primary), _read_or_fail(secondary))
+    _write(cues, out, fmt, width, height, font, max_cps=None)
+
+
+@subtitle.command("sheet")
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output .csv or .tsv (default: SOURCE's name with .csv).")
+@click.option("--translate", is_flag=True, help="Add an empty 'translation' column for a translator to fill in.")
+@click.option("--with", "other", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
+              help="Fill a 'translation' column from this file (the cue that overlaps each row longest).")
+def subtitle_sheet_cmd(source: Path, out_file: Path | None, translate: bool, other: Path | None) -> None:
+    """Export SOURCE (.srt/.ass/.vtt) as a dialogue sheet for translators or a spreadsheet.
+
+    Columns: start, hold, kind, text. Edit or translate the text column, then turn it back into
+    subtitles with `vf subtitle build SHEET`; times and location titles are kept, and line breaks
+    are re-wrapped. With --translate (or --with FILE to review two languages side by side) the
+    sheet gets a 'translation' column; build it with `vf subtitle build SHEET --column translation`.
+    """
+    out = out_file or source.with_suffix(".csv")
+    delimiter = SHEET_SUFFIXES.get(out.suffix.lower())
+    if delimiter is None:
+        raise click.BadParameter("output must end in .csv or .tsv", param_hint="--out")
+    if out.resolve() == source.resolve():
+        raise click.BadParameter("output is the same file as the input", param_hint="--out")
+    try:
+        text = cues_to_sheet(
+            _read_or_fail(source), delimiter, translate=translate,
+            translation=_read_or_fail(other) if other is not None else None,
+        )
+    except SubtitleError as exc:
+        raise click.ClickException(f"{source}: {exc}") from exc
+    out.write_text(text, encoding="utf-8-sig" if delimiter == "," else "utf-8", newline="")
+    click.echo(f"Wrote {text.count(chr(10)) - 1} rows: {out}")
+
+
+@subtitle.command("stats")
+@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, path_type=Path))
+@click.option("--json", "as_json", is_flag=True, help="Print the numbers as JSON.")
+def subtitle_stats_cmd(files: tuple[Path, ...], as_json: bool) -> None:
+    """Show cue count, time span, on-screen time, reading speed and widest line for FILES.
+
+    A folder stands for every .srt, .ass and .vtt file under it. With more than one file, a last
+    line adds them up (in JSON, a "total" entry).
+    """
+    paths = _expand_folders(files)
+    report: dict[str, dict[str, Any]] = {}
+    for path in paths:
+        report[str(path)] = subtitle_stats(_read_or_fail(path))
+    total = _stats_total(list(report.values())) if len(paths) > 1 else None
+    if as_json:
+        click.echo(json.dumps({**report, **({"total": total} if total else {})}, indent=2, ensure_ascii=False))
+        return
+    for path, st in report.items():
+        span = (
+            f"{st['first_start']:.3f}s to {st['last_end']:.3f}s" if st["cues"] else "empty"
+        )
+        click.echo(
+            f"{path}: {st['cues']} cues ({st['titles']} titles), {span}, {st['on_screen_s']}s on screen, "
+            f"reading speed {st['mean_cps']} avg / {st['max_cps']} max columns/s "
+            f"(fastest cues {st['fastest_cues']}), widest line {st['widest_line']} columns"
+        )
+    if total is not None:
+        click.echo(
+            f"total: {total['files']} files, {total['cues']} cues ({total['titles']} titles), "
+            f"{total['on_screen_s']}s on screen, fastest {total['max_cps']} columns/s, "
+            f"widest line {total['widest_line']} columns"
+        )
+
+
+def _stats_total(stats: list[dict[str, Any]]) -> dict[str, Any]:
+    """Add up per-file :func:`subtitle_stats`: counts and on-screen time sum, extremes take the max."""
+
+    def most(key: str) -> Any:
+        values = [st[key] for st in stats if st.get(key) is not None]
+        return max(values) if values else None
+
+    return {
+        "files": len(stats),
+        "cues": sum(st["cues"] for st in stats),
+        "titles": sum(st["titles"] for st in stats),
+        "on_screen_s": round(sum(st["on_screen_s"] for st in stats), 3),
+        "max_cps": most("max_cps"),
+        "widest_line": most("widest_line"),
+    }
 
 
 @subtitle.command("burn")
@@ -248,9 +699,95 @@ def subtitle_check(
 def subtitle_burn(
     video: Path, subs: Path, out_file: Path, font: str, font_size: int | None, crf: int, preset: str
 ) -> None:
-    """Hard-burn SUBS (.srt or .ass) into VIDEO with FFmpeg/libass, copying the audio as is."""
+    """Hard-burn SUBS (.srt, .ass or .vtt) into VIDEO with FFmpeg/libass, copying the audio as is."""
     try:
         out = burn_subtitles(video, subs, out_file, font=font, font_size=font_size, crf=crf, preset=preset)
     except (BurnError, FileNotFoundError) as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"Burned subtitles: {out}")
+
+
+@subtitle.command("preview")
+@click.argument("video", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("subs", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--at", "at_time", default=None, help="Time of the frame (12.5, 1:02.5). Default: the middle of the first subtitle.")
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="PNG to write. Defaults to VIDEO's name with .preview.png.")
+@click.option("--font", default="Arial", show_default=True, help="Installed font, as for `vf subtitle burn`.")
+@click.option("--font-size", type=click.IntRange(min=6), default=None, help="Dialogue font size (default: 5% of video height).")
+def subtitle_preview(
+    video: Path, subs: Path, at_time: str | None, out_file: Path | None, font: str, font_size: int | None
+) -> None:
+    """Render one frame with SUBS burned in, to check font, size and position before a full burn."""
+    if at_time is None:
+        cues = [c for c in _read_or_fail(subs) if c.style != "Title"] or _read_or_fail(subs)
+        if not cues:
+            raise click.ClickException(f"No subtitle cues in {subs}")
+        first = min(cues, key=lambda c: c.start)
+        seconds = round((first.start + first.end) / 2, 3)
+    else:
+        try:
+            seconds = parse_time(at_time)
+        except SubtitleError as exc:
+            raise click.BadParameter(str(exc), param_hint="--at") from exc
+    out = out_file or video.with_name(f"{video.stem}.preview.png")
+    try:
+        preview_frame(video, subs, out, at=seconds, font=font, font_size=font_size)
+    except BurnError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Wrote preview at {seconds:.3f}s: {out}")
+
+
+@subtitle.command("mux")
+@click.argument("video", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("subs", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--lang", "langs", multiple=True, help="Language of each SUBS file in order (ko, en, jpn...). Default: from names like film.ko.srt.")
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output video (.mkv keeps styling; .mp4/.mov store plain text). Default: VIDEO's name with .subs.mkv.")
+def subtitle_mux(video: Path, subs: tuple[Path, ...], langs: tuple[str, ...], out_file: Path | None) -> None:
+    """Add SUBS as selectable subtitle tracks (soft subtitles) without re-encoding VIDEO.
+
+    The first file becomes the default track. MP4 text tracks can't show two subtitles at once,
+    so location titles that overlap dialogue are cut short there; use .mkv to keep them.
+    """
+    if langs and len(langs) != len(subs):
+        raise click.BadParameter(f"give one --lang per subtitle file ({len(subs)})", param_hint="--lang")
+    if not langs:
+        guessed = []
+        for sub in subs:
+            parts = sub.name.split(".")
+            if len(parts) < 3:
+                raise click.BadParameter(f"can't tell the language of {sub.name}; pass --lang", param_hint="--lang")
+            guessed.append(parts[-2])
+        langs = tuple(guessed)
+    out = out_file or video.with_name(f"{video.stem}.subs.mkv")
+    try:
+        mux_subtitles(video, list(zip(subs, langs)), out)
+    except BurnError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Added {len(subs)} subtitle track(s): {out}")
+
+
+@subtitle.command("extract")
+@click.argument("video", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--track", default=0, show_default=True, type=click.IntRange(min=0), help="Subtitle track number (0 = first).")
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Subtitle file to write (.srt, .ass or .vtt). Default: VIDEO's name with the track language and .srt.")
+@click.option("--list", "list_only", is_flag=True, help="Only list the subtitle tracks.")
+def subtitle_extract(video: Path, track: int, out_file: Path | None, list_only: bool) -> None:
+    """Pull a subtitle track out of VIDEO (MKV/MP4) into a subtitle file."""
+    try:
+        tracks = subtitle_tracks(video)
+        if list_only:
+            if not tracks:
+                click.echo(f"{video}: no subtitle tracks")
+            for i, t in enumerate(tracks):
+                click.echo(f"{i}: {t['language']} ({t['codec']})")
+            return
+        if out_file is None:
+            lang = tracks[track]["language"] if 0 <= track < len(tracks) else "und"
+            out_file = video.with_name(f"{video.stem}.{lang}.srt")
+        extract_subtitles(video, out_file, track=track)
+    except BurnError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Wrote track {track}: {out_file}")
