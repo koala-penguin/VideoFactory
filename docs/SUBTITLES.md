@@ -58,6 +58,8 @@ vf subtitle check film.ko.srt film.en.srt
 vf subtitle check film.ko.srt --max-cps 17 --min-duration 0   # stricter speed, no flash check
 ```
 
+`vf subtitle build --lint` runs the same limits on new subtitles and writes nothing if any fail.
+
 ## 4. Burn into the video
 
 ```bash

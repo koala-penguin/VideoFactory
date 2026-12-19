@@ -96,6 +96,8 @@ def subtitle() -> None:
               help="Seconds an @title location title stays on screen.")
 @click.option("--max-width", default=DEFAULT_MAX_WIDTH, show_default=True, type=click.IntRange(min=2), help="Columns per line.")
 @click.option("--max-lines", default=DEFAULT_MAX_LINES, show_default=True, type=click.IntRange(min=1), help="Lines per cue.")
+@click.option("--lint", is_flag=True,
+              help="Run the `vf subtitle check` limits on the result and write nothing if any fail.")
 @_with_ass_options
 def subtitle_build(
     script: Path,
@@ -110,6 +112,7 @@ def subtitle_build(
     title_duration: float,
     max_width: int,
     max_lines: int,
+    lint: bool,
     width: int,
     height: int,
     font: str,
@@ -138,6 +141,12 @@ def subtitle_build(
         raise click.ClickException(f"{script}: {exc}") from exc
     if not cues:
         raise click.ClickException(f"No subtitle lines in {script}")
+    if lint:
+        problems = lint_cues(cues, max_width=max_width, max_lines=max_lines)
+        for problem in problems:
+            click.echo(f"{script}: {problem}", err=True)
+        if problems:
+            raise click.ClickException(f"{len(problems)} lint problem(s); nothing written")
     _write(cues, out, fmt, width, height, font, max_cps=None)
 
 

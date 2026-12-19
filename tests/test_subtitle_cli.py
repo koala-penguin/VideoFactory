@@ -175,3 +175,19 @@ def test_subtitle_check_passes_clean_files_and_fails_bad_ones(tmp_path: Path) ->
     broken.write_text("not a subtitle\n", encoding="utf-8")
     err = runner.invoke(main, ["subtitle", "check", str(broken)])
     assert err.exit_code == 1 and "error:" in err.output
+
+
+def test_build_lint_refuses_to_write_failing_subtitles(tmp_path: Path) -> None:
+    script = tmp_path / "film.txt"
+    script.write_text("Hi.\nShort.\n", encoding="utf-8")
+    runner = CliRunner()
+    bad = runner.invoke(
+        main, ["subtitle", "build", str(script), "--lint", "--min-duration", "0.3", "--max-duration", "0.4"]
+    )
+    assert bad.exit_code == 1
+    assert "Cue 1 is shown for 0.30s (minimum 0.7s)" in bad.output and "nothing written" in bad.output
+    assert not (tmp_path / "film.srt").exists()
+
+    good = runner.invoke(main, ["subtitle", "build", str(script), "--lint"])
+    assert good.exit_code == 0, good.output
+    assert [c.text for c in read_subtitles(tmp_path / "film.srt")] == ["Hi.", "Short."]

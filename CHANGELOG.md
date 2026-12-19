@@ -113,6 +113,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   one-time setup is in `docs/RELEASING.md`. `pyproject.toml` gains project URLs, keywords and
   classifiers. 3 tests.
 
+- **`vf doctor --json` and `vf subtitle build --lint`**: `vf doctor --json` reports the version,
+  workspace, browser, FFmpeg/ffprobe/libass and every provider's preflight as JSON; `vf subtitle
+  build --lint` checks new subtitles against the `vf subtitle check` limits and writes nothing if
+  any fail. 2 tests.
+- **README links work on PyPI**: README images and file links are absolute GitHub URLs, so the
+  PyPI project page shows the showcase images and working links; a test keeps it that way and
+  checks every linked repository file exists. 1 test.
+
 ### Changed & Fixed
 - **Clear manifest errors**: an unknown step type now fails with the step name and the closest known type ("Unknown step type 'video.subtitel' in step 'a'. Did you mean 'video.subtitle'?") instead of "No active model found", plugin step types count as known, and `vf plan` / `vf run` show manifest and routing mistakes as a one-line error before anything runs instead of a traceback. 4 tests.
 - **Review follow-ups from the 2026-12-19 sprint PR**: `build_orchestrator` now runs plugin discovery once and hands the filtered result to the provider factory, so a plugin dropped for clashing models can't be built for any account; the `video.subtitle` step checks `font_size` and `crf` before FFmpeg runs, so a non-integer YAML value fails as `PRE_SUBMIT` instead of a raw `ValueError`. 5 tests.

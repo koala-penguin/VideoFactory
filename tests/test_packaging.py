@@ -110,3 +110,18 @@ def test_publish_workflow_only_runs_by_hand_and_uses_trusted_publishing() -> Non
     assert publish["permissions"] == {"id-token": "write"}
     assert publish["environment"] == "${{ inputs.target }}"
     assert "secrets." not in text and "password" not in text
+
+
+def test_readme_links_work_on_pypi() -> None:
+    import re
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    targets = re.findall(r"\]\(([^)\s]+)\)", readme)
+    relative = [t for t in targets if not re.match(r"https?://|#|mailto:", t)]
+    assert not relative, f"relative links break on the PyPI page: {relative}"
+    base = "https://github.com/koala-penguin/VideoFactory/"
+    for url in targets:
+        if url.startswith(base):
+            path = re.sub(r"^(raw|blob|tree)/main/", "", url[len(base):]).split("#")[0]
+            if path and not path.startswith(("actions", "labels", "issues", "releases")):
+                assert (ROOT / path).exists(), f"README links to a missing file: {url}"

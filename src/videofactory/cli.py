@@ -45,12 +45,43 @@ def main(ctx: click.Context, workspace: Path) -> None:
     ctx.obj["workspace"] = workspace.resolve()
 
 
+def _tool_path(name: str) -> str | None:
+    from .providers.local_media import find_ffmpeg_bin
+
+    try:
+        return find_ffmpeg_bin(name)
+    except FileNotFoundError:
+        return None
+
+
 @main.command()
+@click.option("--json", "as_json", is_flag=True, help="Print the report as JSON (for scripts and CI).")
 @click.pass_context
-def doctor(ctx: click.Context) -> None:
+def doctor(ctx: click.Context, as_json: bool) -> None:
     """Inspect browsers, ComfyUI, isolated venvs, provider auth, and circuit breakers."""
     root: Path = ctx.obj["workspace"]
     exe, kind = resolve_browser_executable("chrome")
+    if as_json:
+        from .subtitle_burn import has_libass
+
+        ffmpeg = _tool_path("ffmpeg")
+        with StateStore(root / "state.sqlite") as state:
+            orch = build_orchestrator(root, state)
+            providers = {}
+            for name, prov in orch.providers.items():
+                st = prov.preflight()
+                providers[name] = {"ready": st.ready, "detail": st.detail, "credits": st.credits}
+            breakers = state.list_circuit_breakers()
+        report = {
+            "version": __version__,
+            "workspace": str(root),
+            "browser": {"kind": kind, "path": exe},
+            "ffmpeg": {"path": ffmpeg, "ffprobe": _tool_path("ffprobe"), "libass": bool(ffmpeg and has_libass(ffmpeg))},
+            "providers": providers,
+            "circuit_breakers": breakers,
+        }
+        click.echo(json.dumps(report, indent=2, ensure_ascii=False, default=str))
+        return
     out = Console()
     out.print(f"[bold]Workspace:[/bold] {root}")
     out.print(f"[bold]Browser:[/bold] {kind} ({exe or 'not found'})")

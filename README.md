@@ -5,7 +5,7 @@
 **No reference images, no editing timeline, no GPU required.** Just describe your story in plain text (or ask your AI agent via MCP) and get a finished 1080p MP4 with consistent characters and native 48 kHz speech/SFX.
 
 [![CI](https://github.com/koala-penguin/VideoFactory/actions/workflows/ci.yml/badge.svg)](https://github.com/koala-penguin/VideoFactory/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/koala-penguin/VideoFactory/blob/main/LICENSE)
 ![Status: Alpha v0.1.0](https://img.shields.io/badge/status-alpha%20v0.1.0-orange)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Telemetry: Zero](https://img.shields.io/badge/telemetry-zero-brightgreen)
@@ -20,14 +20,14 @@
 
 ## Visual Showcase
 
-![Three Kingdoms Lianhuanji 1080p Film Showcase](docs/media/lianhuanji_showcase.jpg)
+![Three Kingdoms Lianhuanji 1080p Film Showcase](https://github.com/koala-penguin/VideoFactory/raw/main/docs/media/lianhuanji_showcase.jpg)
 
 > **Three Kingdoms: The Chain Stratagem (*Lianhuanji*)** · **Text prompt only (0 uploaded images)** · 11 cuts · **`88.49s`** · **`1920×1080` H.264 30fps** · **`48 kHz` native Mandarin dialogue/SFX + subtitles** · **`264` Flow credits total** · **[▶ Download full 1080p demo MP4](https://github.com/koala-penguin/VideoFactory/releases/download/v0.1.0/lianhuanji_demo_1080p_kr_sub.mp4)**
 
 <details>
 <summary>More Showcase: Eclipse Zero (Sci-Fi Single-Hero Teaser · 24.15s)</summary>
 
-![Eclipse Zero 1080p Sci-Fi Teaser Showcase](docs/media/eclipse_zero_showcase.jpg)
+![Eclipse Zero 1080p Sci-Fi Teaser Showcase](https://github.com/koala-penguin/VideoFactory/raw/main/docs/media/eclipse_zero_showcase.jpg)
 
 > **Text prompt only (0 uploaded images)** · 3 cuts · **`24.15s`** · **`1920×1080` H.264 30fps** · **`48 kHz` native English dialogue/SFX** · **`72` Flow credits total** · **[▶ Download 1080p demo MP4](https://github.com/koala-penguin/VideoFactory/releases/download/v0.1.0/eclipse_zero_demo_1080p.mp4)** · **[All `v0.1.0` Release assets](https://github.com/koala-penguin/VideoFactory/releases/tag/v0.1.0)**
 
@@ -85,7 +85,7 @@ flowchart LR
     F --> M["final.mp4"]
 ```
 
-VideoFactory caches every completed asset by input hash (`CACHED` on re-runs), logs intent before submitting metered work, and separates technical internals into [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+VideoFactory caches every completed asset by input hash (`CACHED` on re-runs), logs intent before submitting metered work, and separates technical internals into [docs/ARCHITECTURE.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/ARCHITECTURE.md).
 
 ---
 
@@ -124,7 +124,7 @@ Copy-Item .env.example .env
 | **Gemini Web / ChatGPT Web** | Built-in Playwright CDP (no extra package) | `vf login gemini` / `vf login chatgpt` |
 | **ComfyUI** | Start local ComfyUI on `:8188` | Auto-detected by `vf doctor` |
 
-MCP client snippet (`Claude Code`, `OpenAI Codex`, `Cursor`, `Antigravity` — see [docs/MULTI_AGENT_AND_COMFYUI.md](docs/MULTI_AGENT_AND_COMFYUI.md) for full setup and all 10 MCP tools including `vf_flow_image`):
+MCP client snippet (`Claude Code`, `OpenAI Codex`, `Cursor`, `Antigravity` — see [docs/MULTI_AGENT_AND_COMFYUI.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/MULTI_AGENT_AND_COMFYUI.md) for full setup and all 10 MCP tools including `vf_flow_image`):
 
 ```json
 {
@@ -145,7 +145,7 @@ MCP client snippet (`Claude Code`, `OpenAI Codex`, `Cursor`, `Antigravity` — s
 Check your local environment and preview exact routing + estimated credits with **no logins**:
 
 ```bash
-vf doctor
+vf doctor                                               # add --json for scripts and CI
 vf plan examples/character_video_template.yaml
 vf plan --json examples/character_video_template.yaml   # machine-readable plan for scripts and CI
 vf models --type video.generate                         # routing order for one step type
@@ -166,7 +166,7 @@ Example `vf plan` output:
 
 ### Render a Real MP4 Offline (Zero Logins, Zero Credits)
 
-Prove the whole pipeline works before connecting any account. [`examples/hello_offline.yaml`](examples/hello_offline.yaml) renders an 8-second 720p MP4 with 48 kHz stereo audio using only FFmpeg and Pillow: a text-free gradient title card, SMPTE color bars and a moving test pattern, each with a sine tone, stitched by the same `video.assemble` step that finishes real films.
+Prove the whole pipeline works before connecting any account. [`examples/hello_offline.yaml`](https://github.com/koala-penguin/VideoFactory/blob/main/examples/hello_offline.yaml) renders an 8-second 720p MP4 with 48 kHz stereo audio using only FFmpeg and Pillow: a text-free gradient title card, SMPTE color bars and a moving test pattern, each with a sine tone, stitched by the same `video.assemble` step that finishes real films.
 
 ```bash
 vf --workspace ./local/hello plan examples/hello_offline.yaml
@@ -184,7 +184,7 @@ vf subtitle build film.txt --lang ko --format ass          # script -> timed fil
 vf subtitle burn final.mp4 film.ko.ass --out final.ko.mp4 --font "Malgun Gothic"
 ```
 
-Width-aware wrapping and reading-speed timing for Korean, Japanese, Chinese and Latin scripts, `@title` location titles, SRT/ASS conversion and FFmpeg hard-burn that keeps the native audio. See [docs/SUBTITLES.md](docs/SUBTITLES.md).
+Width-aware wrapping and reading-speed timing for Korean, Japanese, Chinese and Latin scripts, `@title` location titles, SRT/ASS conversion and FFmpeg hard-burn that keeps the native audio. See [docs/SUBTITLES.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/SUBTITLES.md).
 
 ### Render a Video (Requires 1+ Configured Backend)
 
@@ -227,13 +227,13 @@ Transparency matters when automating consumer AI tools:
 
 ### ComfyUI Custom Node & Ready-to-Drop GUI Workflows
 
-VideoFactory includes a zero-dependency ComfyUI custom node ([`comfyui_nodes/comfyui-videofactory-flow/`](comfyui_nodes/comfyui-videofactory-flow/)) and **5 non-API ComfyUI GUI workflows** under [`workflows/`](workflows/) that automatically chain **0-credit Google Flow character sheets + keyframes** into local **MiniMax-H3** (FL2VA 8-Step / 4-Step Turbo, Ref2VA 8-Step, Singularity v1.3 Ref2VA) and **LTX-2.5 22B Distilled 2-Stage** video+audio generation—complete with embedded copy-paste cinema prompt guides. See [docs/MULTI_AGENT_AND_COMFYUI.md](docs/MULTI_AGENT_AND_COMFYUI.md).
+VideoFactory includes a zero-dependency ComfyUI custom node ([`comfyui_nodes/comfyui-videofactory-flow/`](https://github.com/koala-penguin/VideoFactory/tree/main/comfyui_nodes/comfyui-videofactory-flow)) and **5 non-API ComfyUI GUI workflows** under [`workflows/`](https://github.com/koala-penguin/VideoFactory/tree/main/workflows) that automatically chain **0-credit Google Flow character sheets + keyframes** into local **MiniMax-H3** (FL2VA 8-Step / 4-Step Turbo, Ref2VA 8-Step, Singularity v1.3 Ref2VA) and **LTX-2.5 22B Distilled 2-Stage** video+audio generation—complete with embedded copy-paste cinema prompt guides. See [docs/MULTI_AGENT_AND_COMFYUI.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/MULTI_AGENT_AND_COMFYUI.md).
 
 ---
 
 ## Add a Provider in ~15 Minutes & Community Roadmap
 
-Contributions are super welcome! Implementing a new free-tier API, open-weight wrapper, or web provider takes one class and two config entries (see [CONTRIBUTING.md](CONTRIBUTING.md) and [`help wanted` issues](https://github.com/koala-penguin/VideoFactory/labels/help%20wanted)):
+Contributions are super welcome! Implementing a new free-tier API, open-weight wrapper, or web provider takes one class and two config entries (see [CONTRIBUTING.md](https://github.com/koala-penguin/VideoFactory/blob/main/CONTRIBUTING.md) and [`help wanted` issues](https://github.com/koala-penguin/VideoFactory/labels/help%20wanted)):
 
 ```python
 # src/videofactory/providers/my_provider.py
@@ -250,24 +250,24 @@ class MyVideoProvider:
     def download(self, ref: RemoteRef, dest_dir: Path) -> list[Path]: ...
 ```
 
-Then register models in [`src/videofactory/config/models.yaml`](src/videofactory/config/models.yaml), add mock + fallback tests under `tests/`, and run `pytest -v` (zero live accounts required).
+Then register models in [`src/videofactory/config/models.yaml`](https://github.com/koala-penguin/VideoFactory/blob/main/src/videofactory/config/models.yaml), add mock + fallback tests under `tests/`, and run `pytest -v` (zero live accounts required).
 
-Or ship it as a separate package: a `videofactory.providers` entry point plus a `vf_models` declaration adds the backend and its models without touching this repo. See [docs/PLUGINS.md](docs/PLUGINS.md) and the runnable [`examples/plugins/vf-example-plugin/`](examples/plugins/vf-example-plugin/).
+Or ship it as a separate package: a `videofactory.providers` entry point plus a `vf_models` declaration adds the backend and its models without touching this repo. See [docs/PLUGINS.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/PLUGINS.md) and the runnable [`examples/plugins/vf-example-plugin/`](https://github.com/koala-penguin/VideoFactory/tree/main/examples/plugins/vf-example-plugin).
 
 ### Open-Source Roadmap
 
 - [ ] **Official Free-Tier & Web Video Providers `help wanted`**: Kling AI, Hailuo / MiniMax, Pika, Runway, Luma Dream Machine, PixVerse, Vidu, Wan 2.2 / 2.6, HunyuanVideo / SkyReels, Fal/Replicate open-weight adapters
 - [x] **No-Login Offline Demo (`examples/hello_offline.yaml`)**: Shipped end-to-end FFmpeg + synthetic media run (`image.synthetic` / `video.synthetic` local steps) with zero browser logins, covered by CI
-- [x] **ComfyUI Open-Weight Workflow Pack (MiniMax-H3 & LTX-2.5)**: Shipped 5 non-API GUI workflows under [`workflows/`](workflows/) + `comfyui-videofactory-flow` custom node *(Wan 2.2 / HunyuanVideo & auto VRAM tiering still `help wanted`)*
-- [x] **Multi-Language Subtitle Engine (`vf subtitle`)**: Shipped `vf subtitle build` / `convert` / `burn` with CJK-aware `.srt`/`.ass` timing, `@title` location titles, and FFmpeg/libass hard-burn; see [docs/SUBTITLES.md](docs/SUBTITLES.md)
-- [ ] **Provider Plugin SDK `help wanted`**: Entry-point plugin discovery (`videofactory.providers`), `vf_models` routing, `vf plugins new` and [docs/PLUGINS.md](docs/PLUGINS.md) are in; PyPI distribution (`pipx install videofactory`) waits on the first release (see [docs/RELEASING.md](docs/RELEASING.md))
+- [x] **ComfyUI Open-Weight Workflow Pack (MiniMax-H3 & LTX-2.5)**: Shipped 5 non-API GUI workflows under [`workflows/`](https://github.com/koala-penguin/VideoFactory/tree/main/workflows) + `comfyui-videofactory-flow` custom node *(Wan 2.2 / HunyuanVideo & auto VRAM tiering still `help wanted`)*
+- [x] **Multi-Language Subtitle Engine (`vf subtitle`)**: Shipped `vf subtitle build` / `convert` / `burn` with CJK-aware `.srt`/`.ass` timing, `@title` location titles, and FFmpeg/libass hard-burn; see [docs/SUBTITLES.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/SUBTITLES.md)
+- [ ] **Provider Plugin SDK `help wanted`**: Entry-point plugin discovery (`videofactory.providers`), `vf_models` routing, `vf plugins new` and [docs/PLUGINS.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/PLUGINS.md) are in; PyPI distribution (`pipx install videofactory`) waits on the first release (see [docs/RELEASING.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/RELEASING.md))
 
 ---
 
 ## Security, Privacy & License
 
-- **Local-only sensitive paths** (all excluded by [`.gitignore`](.gitignore)): `/profiles/`, `/state.sqlite*`, `/.env`, `/.locks/`, `/projects/`, `/outputs/`, `/assets/`, `/local/`, `/tmp/`.
-- **Zero telemetry**: Enforces telemetry opt-out across all bundled tools (`GFLOW_CLI_TELEMETRY=0`, `DO_NOT_TRACK=1`, `FASTMCP_TELEMETRY_MODE=off`). Report security issues privately via the GitHub Security tab ([SECURITY.md](SECURITY.md)).
+- **Local-only sensitive paths** (all excluded by [`.gitignore`](https://github.com/koala-penguin/VideoFactory/blob/main/.gitignore)): `/profiles/`, `/state.sqlite*`, `/.env`, `/.locks/`, `/projects/`, `/outputs/`, `/assets/`, `/local/`, `/tmp/`.
+- **Zero telemetry**: Enforces telemetry opt-out across all bundled tools (`GFLOW_CLI_TELEMETRY=0`, `DO_NOT_TRACK=1`, `FASTMCP_TELEMETRY_MODE=off`). Report security issues privately via the GitHub Security tab ([SECURITY.md](https://github.com/koala-penguin/VideoFactory/blob/main/SECURITY.md)).
 - **Non-affiliation disclaimer**: VideoFactory is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google, OpenAI, ComfyUI, or any third-party media platform listed above. Users remain responsible for complying with each provider's Terms of Service.
 
-Released under the **[MIT License](LICENSE)** · See [CHANGELOG.md](CHANGELOG.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [docs/MULTI_AGENT_AND_COMFYUI.md](docs/MULTI_AGENT_AND_COMFYUI.md) · Contributions governed by [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Released under the **[MIT License](https://github.com/koala-penguin/VideoFactory/blob/main/LICENSE)** · See [CHANGELOG.md](https://github.com/koala-penguin/VideoFactory/blob/main/CHANGELOG.md), [docs/ARCHITECTURE.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/ARCHITECTURE.md), and [docs/MULTI_AGENT_AND_COMFYUI.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/MULTI_AGENT_AND_COMFYUI.md) · Contributions governed by [CONTRIBUTING.md](https://github.com/koala-penguin/VideoFactory/blob/main/CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](https://github.com/koala-penguin/VideoFactory/blob/main/CODE_OF_CONDUCT.md).
