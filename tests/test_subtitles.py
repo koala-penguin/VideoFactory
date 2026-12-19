@@ -372,3 +372,17 @@ def test_validate_cues_optional_layout_checks() -> None:
         "Cue 2 is shown for 0.50s (minimum 0.7s)",
         "Cue 3 has 3 lines (limit 2)",
     ]
+
+
+def test_lint_cues_uses_check_defaults_and_can_turn_limits_off() -> None:
+    from videofactory.subtitles import LINT_DEFAULTS, lint_cues
+
+    assert LINT_DEFAULTS == {"max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7}
+    flash = [Cue(0.0, 0.3, "ok")]
+    assert lint_cues(flash) == ["Cue 1 is shown for 0.30s (minimum 0.7s)"]
+    assert lint_cues(flash, min_duration=0) == []
+    assert lint_cues(flash, min_duration=None) == []
+    with pytest.raises(SubtitleError, match="unknown lint limit"):
+        lint_cues(flash, max_wdith=40)
+    with pytest.raises(SubtitleError, match="max_lines"):
+        lint_cues(flash, max_lines=True)

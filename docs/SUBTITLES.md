@@ -91,6 +91,10 @@ MP4 first and a sidecar `.srt` second, and re-runs are cache hits.
         오늘 밤, 모든 것이 바뀐다.
 ```
 
+Add `lint: true` to the step's params to stop it before FFmpeg runs when the cues overlap or
+break the `vf subtitle check` limits, or give your own limits, e.g.
+`lint: {max_cps: 17, min_duration: 0}` (`0` turns a limit off).
+
 Try it with `vf --workspace ./local/subs run examples/hello_subtitles.yaml`. In the sidecar
 `.srt` (and any `.srt` VideoFactory writes), location titles start with the `{\an7}` tag, so VLC,
 mpv and most players show them top-left too, and converting back to `.ass` keeps their style.

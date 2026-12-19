@@ -63,6 +63,12 @@ def test_example_manifest_plans_offline(tmp_path: Path) -> None:
         ({"video": "v.mp4"}, {"script": "hi", "font_size": 0}, "font_size must be positive"),
         ({"video": "v.mp4"}, {"script": "hi", "crf": 18.5}, "crf must be a whole number"),
         ({"video": "v.mp4"}, {"script": "hi", "crf": True}, "crf must be a whole number"),
+        ({"video": "v.mp4"}, {"script": "hi", "lint": "yes"}, "params.lint must be"),
+        ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_cpm": 1}}, "bad params.lint: unknown"),
+        ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_cps": -1}}, "bad params.lint"),
+        ({"video": "v.mp4"}, {"script": "hi", "lint": {"min_duration": 5}}, "fail the lint check: Cue 1 is shown"),
+        ({"video": "v.mp4"}, {"script": "hi", "max_duration": 0.5, "min_duration": 0.3, "lint": True},
+         "fail the lint check"),
     ],
 )
 def test_bad_subtitle_steps_fail_before_ffmpeg(tmp_path: Path, inputs: dict, params: dict, reason: str) -> None:
@@ -129,3 +135,14 @@ def test_subtitle_step_accepts_a_subtitle_file(tmp_path: Path) -> None:
     video, sidecar = outputs["subs"]
     assert verify_media(video)["kind"] in ("video", "av")
     assert [c.text for c in read_subtitles(sidecar)] == ["Hello"]
+
+
+def test_lint_passing_script_goes_on_to_the_burn(tmp_path: Path) -> None:
+    raw = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+    params = {**raw["steps"][1]["params"], "lint": True}
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": str(tmp_path / "missing.mp4")}, params=params,
+    )
+    with pytest.raises(ProviderError, match="Video not found"):  # got past the lint check
+        Orchestrator._run_subtitle_step(step, tmp_path)

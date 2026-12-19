@@ -98,6 +98,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   models until filled in, a README and 3 offline tests of its own). Refuses built-in or invalid
   names and never overwrites a folder. `vf plugins` still lists plugins. 8 tests.
 
+- **Subtitle lint guard in manifests**: a `video.subtitle` step with `params.lint: true` (or a
+  mapping of limits) stops as `PRE_SUBMIT` before FFmpeg runs when its cues overlap or break the
+  `vf subtitle check` limits. New `lint_cues()` and `LINT_DEFAULTS` are shared with
+  `vf subtitle check`. 7 tests.
+
 ### Changed & Fixed
 - **Review follow-ups from the 2026-12-19 sprint PR**: `build_orchestrator` now runs plugin discovery once and hands the filtered result to the provider factory, so a plugin dropped for clashing models can't be built for any account; the `video.subtitle` step checks `font_size` and `crf` before FFmpeg runs, so a non-integer YAML value fails as `PRE_SUBMIT` instead of a raw `ValueError`. 5 tests.
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.

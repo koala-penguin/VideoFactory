@@ -12,8 +12,10 @@ from .subtitles import (
     DEFAULT_CPS,
     DEFAULT_MAX_LINES,
     DEFAULT_MAX_WIDTH,
+    LINT_DEFAULTS,
     Cue,
     SubtitleError,
+    lint_cues,
     parse_script,
     read_subtitles,
     shift_cues,
@@ -177,13 +179,13 @@ def subtitle_convert(
 
 @subtitle.command("check")
 @click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
-@click.option("--max-cps", default=20.0, show_default=True, type=click.FloatRange(min=0),
+@click.option("--max-cps", default=LINT_DEFAULTS["max_cps"], show_default=True, type=click.FloatRange(min=0),
               help="Reading speed limit in columns/s (CJK characters count 2); 0 turns it off.")
-@click.option("--max-width", default=DEFAULT_MAX_WIDTH, show_default=True, type=click.IntRange(min=0),
+@click.option("--max-width", default=int(LINT_DEFAULTS["max_width"]), show_default=True, type=click.IntRange(min=0),
               help="Widest allowed line in columns; 0 turns it off.")
-@click.option("--max-lines", default=DEFAULT_MAX_LINES, show_default=True, type=click.IntRange(min=0),
+@click.option("--max-lines", default=int(LINT_DEFAULTS["max_lines"]), show_default=True, type=click.IntRange(min=0),
               help="Most lines per cue; 0 turns it off.")
-@click.option("--min-duration", default=0.7, show_default=True, type=click.FloatRange(min=0),
+@click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
               help="Shortest time on screen in seconds; 0 turns it off.")
 def subtitle_check(
     files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float
@@ -200,12 +202,8 @@ def subtitle_check(
             click.echo(f"{path}: error: {exc}", err=True)
             failed += 1
             continue
-        problems = validate_cues(
-            cues,
-            max_cps=max_cps or None,
-            max_width=max_width or None,
-            max_lines=max_lines or None,
-            min_duration=min_duration or None,
+        problems = lint_cues(
+            cues, max_cps=max_cps, max_width=max_width, max_lines=max_lines, min_duration=min_duration
         )
         if not cues:
             problems.append("no cues")

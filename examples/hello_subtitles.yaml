@@ -28,6 +28,7 @@ steps:
     params:
       # Use a font with Korean glyphs on your machine, e.g. "Malgun Gothic" or "Noto Sans CJK KR".
       font: "Noto Sans CJK KR"
+      lint: true   # stop before FFmpeg if the cues overlap or read too fast
       script: |
         @title 서울, 2049년
         비가 그친 뒤에도 도시는 잠들지 않았다.

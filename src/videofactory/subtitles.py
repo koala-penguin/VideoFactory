@@ -331,6 +331,27 @@ def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:
     return shifted
 
 
+LINT_DEFAULTS: dict[str, float] = {"max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7}
+
+
+def lint_cues(cues: Sequence[Cue], **limits: float | None) -> list[str]:
+    """:func:`validate_cues` with the ``vf subtitle check`` defaults; a limit of 0 or None is off."""
+    unknown = set(limits) - set(LINT_DEFAULTS)
+    if unknown:
+        raise SubtitleError(f"unknown lint limit(s): {', '.join(sorted(unknown))}")
+    merged = {**LINT_DEFAULTS, **limits}
+    for key, val in merged.items():
+        if val is not None and (isinstance(val, bool) or not isinstance(val, (int, float)) or val < 0):
+            raise SubtitleError(f"lint limit {key} must be a number of 0 or more")
+    return validate_cues(
+        cues,
+        max_cps=merged["max_cps"] or None,
+        max_width=int(merged["max_width"]) if merged["max_width"] else None,
+        max_lines=int(merged["max_lines"]) if merged["max_lines"] else None,
+        min_duration=merged["min_duration"] or None,
+    )
+
+
 def validate_cues(
     cues: Sequence[Cue],
     *,
