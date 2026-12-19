@@ -109,3 +109,36 @@ def test_burn_rejects_bad_inputs(tmp_path: Path) -> None:
         burn_subtitles(not_video, subs, tmp_path / "o.mp4")
     res = CliRunner().invoke(main, ["subtitle", "burn", str(clip), str(subs), "--out", str(clip)])
     assert res.exit_code != 0 and "different file" in res.output
+
+
+def test_preview_frame_draws_subtitles_at_the_right_time(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import preview_frame
+
+    clip = _make_clip(tmp_path / "clip.mp4", audio=False)
+    subs = tmp_path / "s.srt"
+    subs.write_text(
+        "1\n00:00:01,000 --> 00:00:02,000\nBOTTOM\n\n2\n00:00:01,000 --> 00:00:02,000\n{\\an8}TOP\n", encoding="utf-8"
+    )
+    with_subs = preview_frame(clip, subs, tmp_path / "on.png", at=1.5)
+    without = preview_frame(clip, subs, tmp_path / "off.png", at=0.5)
+    with Image.open(with_subs) as on, Image.open(without) as off:
+        diff = ImageChops.difference(on.convert("RGB"), off.convert("RGB")).convert("L")
+        w, h = diff.size
+        top = diff.crop((0, 0, w, h // 3)).point(lambda v: 255 if v > 40 else 0).histogram()[255]
+        bottom = diff.crop((0, 2 * h // 3, w, h)).point(lambda v: 255 if v > 40 else 0).histogram()[255]
+        middle = diff.crop((0, h // 3, w, 2 * h // 3)).point(lambda v: 255 if v > 40 else 0).histogram()[255]
+    assert top > 20 and bottom > 20 and middle == 0
+
+    with pytest.raises(BurnError, match=".png"):
+        preview_frame(clip, subs, tmp_path / "x.jpg", at=1.0)
+    with pytest.raises(BurnError, match="past the end"):
+        preview_frame(clip, subs, tmp_path / "late.png", at=60.0)
+
+
+def test_cli_preview_defaults_to_the_first_subtitle(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "clip.mp4", audio=False)
+    subs = tmp_path / "s.srt"
+    subs.write_text("1\n00:00:00,500 --> 00:00:01,500\nHello\n", encoding="utf-8")
+    result = CliRunner().invoke(main, ["subtitle", "preview", str(clip), str(subs)])
+    assert result.exit_code == 0, result.output
+    assert "at 1.000s" in result.output and (tmp_path / "clip.preview.png").is_file()

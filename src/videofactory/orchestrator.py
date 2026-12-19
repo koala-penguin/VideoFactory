@@ -890,12 +890,20 @@ class Orchestrator:
 
         Subtitles come from ``inputs.subtitles`` (an .srt/.ass file or ``step:`` output) or from an
         inline ``params.script`` written like a ``vf subtitle build`` script (one line per
-        subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. ``params.lint``
+        subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. An optional second
+        language (``inputs.subtitles_top`` or ``params.script_top``) is shown top-centre. ``params.lint``
         (``true`` or a mapping of ``vf subtitle check`` limits) stops the step before FFmpeg when
         the cues overlap or break a limit.
         """
         from .subtitle_burn import BurnError, burn_subtitles
-        from .subtitles import SubtitleError, lint_cues, parse_script, read_subtitles, write_subtitles
+        from .subtitles import (
+            SubtitleError,
+            lint_cues,
+            merge_dual,
+            parse_script,
+            read_subtitles,
+            write_subtitles,
+        )
 
         p = step.params
 
@@ -907,32 +915,42 @@ class Orchestrator:
         video = step.inputs.get("video")
         if not isinstance(video, str) or not video:
             raise _bad("inputs.video must name a video file or step output")
-        subs_in = step.inputs.get("subtitles")
-        script = p.get("script")
-        if (subs_in is None) == (script is None):
-            raise _bad("give exactly one of inputs.subtitles or params.script")
         timing_keys = ("cps", "min_duration", "max_duration", "gap", "max_width", "max_lines")
-        try:
-            if script is not None:
-                if not isinstance(script, str):
-                    raise _bad("params.script must be text")
-                timing = {k: p[k] for k in timing_keys if k in p}
-                cues = parse_script(
-                    script,
-                    start=float(p.get("start", 0.0)),
-                    title_duration=float(p.get("title_duration", 3.0)),
-                    **timing,
-                )
-            else:
+
+        def _load(subs_key: str, script_key: str, label: str, *, required: bool) -> list[Any] | None:
+            subs_in = step.inputs.get(subs_key)
+            script = p.get(script_key)
+            if subs_in is None and script is None and not required:
+                return None
+            if (subs_in is None) == (script is None):
+                raise _bad(f"give exactly one of inputs.{subs_key} or params.{script_key}")
+            try:
+                if script is not None:
+                    if not isinstance(script, str):
+                        raise _bad(f"params.{script_key} must be text")
+                    timing = {k: p[k] for k in timing_keys if k in p}
+                    return parse_script(
+                        script,
+                        start=float(p.get("start", 0.0)),
+                        title_duration=float(p.get("title_duration", 3.0)),
+                        **timing,
+                    )
                 if not isinstance(subs_in, str) or Path(subs_in).suffix.lower() not in (".srt", ".ass"):
-                    raise _bad("inputs.subtitles must be an .srt or .ass file")
-                cues = read_subtitles(Path(subs_in))
-        except (SubtitleError, TypeError, ValueError, UnicodeDecodeError) as exc:
-            if isinstance(exc, ProviderError):
-                raise
-            raise _bad(f"bad subtitles: {exc}") from exc
+                    raise _bad(f"inputs.{subs_key} must be an .srt or .ass file")
+                return read_subtitles(Path(subs_in))
+            except (SubtitleError, TypeError, ValueError, UnicodeDecodeError) as exc:
+                if isinstance(exc, ProviderError):
+                    raise
+                raise _bad(f"bad {label}: {exc}") from exc
+
+        cues = _load("subtitles", "script", "subtitles", required=True) or []
         if not cues:
             raise _bad("no subtitle lines")
+        top = _load("subtitles_top", "script_top", "second-language subtitles", required=False)
+        if top is not None:
+            if not top:
+                raise _bad("no subtitle lines in the second language")
+            cues = merge_dual(cues, top)
         lint = p.get("lint", False)
         if lint is not False and lint is not None:
             if lint is True:

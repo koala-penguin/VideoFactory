@@ -409,6 +409,24 @@ vf subtitle merge [OPTIONS] PRIMARY SECONDARY
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
 | `--help` | Show this message and exit. |
 
+## `vf subtitle preview`
+
+Render one frame with SUBS burned in, to check font, size and position before a full burn.
+
+```text
+vf subtitle preview [OPTIONS] VIDEO SUBS
+```
+
+| Option | Description |
+| --- | --- |
+| `VIDEO` |  |
+| `SUBS` |  |
+| `--at TEXT` | Time of the frame (12.5, 1:02.5). Default: the middle of the first subtitle. |
+| `--out FILE` | PNG to write. Defaults to VIDEO's name with .preview.png. |
+| `--font TEXT` | Installed font, as for `vf subtitle burn`.  [default: Arial] |
+| `--font-size INTEGER RANGE` | Dialogue font size (default: 5% of video height).  [x>=6] |
+| `--help` | Show this message and exit. |
+
 ## `vf subtitle retime`
 
 Keep each subtitle's start and reset its end by reading speed, e.g. after translating.

@@ -64,6 +64,9 @@ def test_example_manifest_plans_offline(tmp_path: Path) -> None:
         ({"video": "v.mp4"}, {"script": "hi", "crf": 18.5}, "crf must be a whole number"),
         ({"video": "v.mp4"}, {"script": "hi", "crf": True}, "crf must be a whole number"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": "yes"}, "params.lint must be"),
+        ({"video": "v.mp4", "subtitles_top": "a.srt"}, {"script": "hi", "script_top": "hi"}, "exactly one of inputs.subtitles_top"),
+        ({"video": "v.mp4"}, {"script": "hi", "script_top": "# only a comment"}, "no subtitle lines in the second language"),
+        ({"video": "v.mp4"}, {"script": "hi", "script_top": "@at x\nhi"}, "bad second-language subtitles"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_cpm": 1}}, "bad params.lint: unknown"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_cps": -1}}, "bad params.lint"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_width": float("inf")}}, "bad params.lint"),
@@ -147,3 +150,32 @@ def test_lint_passing_script_goes_on_to_the_burn(tmp_path: Path) -> None:
     )
     with pytest.raises(ProviderError, match="Video not found"):  # got past the lint check
         Orchestrator._run_subtitle_step(step, tmp_path)
+
+
+@needs_burn
+def test_subtitle_step_burns_two_languages(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "dual.yaml"
+    manifest_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "dual_subs",
+                "steps": [
+                    {"name": "clip", "type": "video.synthetic", "backend": "local",
+                     "params": {"duration": 3, "width": 320, "height": 180}},
+                    {"name": "subs", "type": "video.subtitle", "backend": "local",
+                     "inputs": {"video": "step:clip"},
+                     "params": {"preset": "ultrafast", "script": "@title 서울\n안녕하세요.",
+                                "script_top": "@title Seoul\nHello."}},
+                ],
+            },
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    video, sidecar = outputs["subs"]
+    assert verify_media(video)["kind"] in ("video", "av")
+    assert sorted((c.text, c.style) for c in read_subtitles(sidecar)) == [
+        ("Hello.", "Top"), ("서울", "Title"), ("안녕하세요.", "Default"),
+    ]

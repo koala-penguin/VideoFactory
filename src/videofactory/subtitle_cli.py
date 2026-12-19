@@ -8,7 +8,7 @@ from pathlib import Path
 
 import click
 
-from .subtitle_burn import X264_PRESETS, BurnError, burn_subtitles
+from .subtitle_burn import X264_PRESETS, BurnError, burn_subtitles, preview_frame
 from .subtitles import (
     DEFAULT_CPS,
     DEFAULT_MAX_LINES,
@@ -379,3 +379,34 @@ def subtitle_burn(
     except (BurnError, FileNotFoundError) as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"Burned subtitles: {out}")
+
+
+@subtitle.command("preview")
+@click.argument("video", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("subs", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--at", "at_time", default=None, help="Time of the frame (12.5, 1:02.5). Default: the middle of the first subtitle.")
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="PNG to write. Defaults to VIDEO's name with .preview.png.")
+@click.option("--font", default="Arial", show_default=True, help="Installed font, as for `vf subtitle burn`.")
+@click.option("--font-size", type=click.IntRange(min=6), default=None, help="Dialogue font size (default: 5% of video height).")
+def subtitle_preview(
+    video: Path, subs: Path, at_time: str | None, out_file: Path | None, font: str, font_size: int | None
+) -> None:
+    """Render one frame with SUBS burned in, to check font, size and position before a full burn."""
+    if at_time is None:
+        cues = [c for c in _read_or_fail(subs) if c.style != "Title"] or _read_or_fail(subs)
+        if not cues:
+            raise click.ClickException(f"No subtitle cues in {subs}")
+        first = min(cues, key=lambda c: c.start)
+        seconds = round((first.start + first.end) / 2, 3)
+    else:
+        try:
+            seconds = parse_time(at_time)
+        except SubtitleError as exc:
+            raise click.BadParameter(str(exc), param_hint="--at") from exc
+    out = out_file or video.with_name(f"{video.stem}.preview.png")
+    try:
+        preview_frame(video, subs, out, at=seconds, font=font, font_size=font_size)
+    except BurnError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Wrote preview at {seconds:.3f}s: {out}")

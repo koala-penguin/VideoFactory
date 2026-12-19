@@ -126,6 +126,13 @@ Try it with `vf --workspace ./local/subs run examples/hello_subtitles.yaml`. In 
 `.srt` (and any `.srt` VideoFactory writes), location titles start with the `{\an7}` tag, so VLC,
 mpv and most players show them top-left too, and converting back to `.ass` keeps their style.
 
+Check the look before a long burn: `vf subtitle preview film.mp4 film.ko.dual.srt` writes
+`film.preview.png`, one frame at the middle of the first subtitle (or `--at 1:02.5`), with the same
+font options as `burn`.
+
+A `video.subtitle` step can burn two languages at once: add `inputs.subtitles_top` or
+`params.script_top` for the second language, shown top-centre.
+
 ## Python API
 
 Everything is available from `videofactory.subtitles` (pure Python) and `videofactory.subtitle_burn` (FFmpeg):

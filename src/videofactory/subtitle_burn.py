@@ -10,6 +10,7 @@ Video is re-encoded with libx264; audio streams are copied untouched.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -144,3 +145,59 @@ def burn_subtitles(
         detail = (proc.stderr or "").strip().splitlines()[-5:]
         raise BurnError("FFmpeg failed to burn subtitles: " + (" | ".join(detail) or f"exit {proc.returncode}"))
     return out_file
+
+
+def preview_frame(
+    video: Path,
+    subtitles: Path,
+    out_png: Path,
+    *,
+    at: float,
+    font: str = "Arial",
+    font_size: int | None = None,
+    timeout: float = 300.0,
+) -> Path:
+    """Render one PNG frame of ``video`` at ``at`` seconds with ``subtitles`` burned in.
+
+    A quick visual check of font, size and position before a full burn.
+    """
+    video, subtitles, out_png = Path(video), Path(subtitles), Path(out_png)
+    if not video.is_file():
+        raise BurnError(f"Video not found: {video}")
+    if not subtitles.is_file():
+        raise BurnError(f"Subtitle file not found: {subtitles}")
+    if out_png.suffix.lower() != ".png":
+        raise BurnError("Preview output must be a .png file")
+    if not math.isfinite(at) or at < 0:
+        raise BurnError("Preview time must be 0 or more seconds")
+    ffmpeg = find_ffmpeg_bin("ffmpeg")
+    if not has_libass(ffmpeg):
+        raise BurnError("This FFmpeg build has no libass 'ass' filter; install a full FFmpeg build")
+    try:
+        cues = read_subtitles(subtitles)
+    except (SubtitleError, UnicodeDecodeError) as exc:
+        raise BurnError(f"{subtitles}: {exc}") from exc
+    if not cues:
+        raise BurnError(f"No subtitle cues in {subtitles}")
+    width, height = probe_video_size(video)
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="vf-preview-") as tmp:
+        work = Path(tmp)
+        try:
+            write_subtitles(cues, work / "subs.ass", width=width, height=height, font=font, font_size=font_size)
+        except SubtitleError as exc:
+            raise BurnError(str(exc)) from exc
+        # Seek on the output side so frame timestamps (and so subtitle times) stay those of the video.
+        cmd = [
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(video.resolve()), "-ss", f"{at:.3f}",
+            "-vf", "ass=subs.ass", "-frames:v", "1", str(out_png.resolve()),
+        ]
+        proc = _run(cmd, cwd=work, timeout=timeout)
+    if proc.returncode != 0 or not out_png.is_file() or out_png.stat().st_size == 0:
+        detail = (proc.stderr or "").strip().splitlines()[-5:]
+        raise BurnError(
+            "FFmpeg could not render the preview (is the time past the end of the video?): "
+            + (" | ".join(detail) or f"exit {proc.returncode}")
+        )
+    return out_png

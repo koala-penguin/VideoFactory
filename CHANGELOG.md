@@ -157,6 +157,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   shows cue count, span, on-screen time, reading speed, fastest cues and widest line. New
   `merge_dual()` and `subtitle_stats()`. 4 tests.
 
+- **Two-language `video.subtitle` steps and `vf subtitle preview`**: a `video.subtitle` step takes
+  a second language (`inputs.subtitles_top` or `params.script_top`) and burns it top-centre;
+  `vf subtitle preview VIDEO SUBS [--at] [--out]` renders one PNG frame with the subtitles burned
+  in (default: the middle of the first subtitle) to check font and position before a full burn.
+  New `preview_frame()`. 6 tests.
+
 ### Changed & Fixed
 - **Fix red CI on `main` (Ubuntu only) after 5a900d5**: `test_upload_ref_files_detects_filename_remove_button` passed a Windows path, which is not a path on Linux/macOS, so the Gemini Web upload file name never matched; the test now uses a native path. `docs/CLI.md` regenerated with the indentation-free renderer.
 - **Fix red CI on `main` after #9**: `docs/CLI.md` freshness test failed on Python 3.11 and 3.12 because those versions keep docstring indentation in click's help text (3.13 strips it); the generator now runs `inspect.cleandoc`, so the page is identical on every supported Python. Lint limits that are NaN or infinite are rejected with a clear error (review note on #9) instead of slipping past the check or raising `OverflowError`. 7 tests.
