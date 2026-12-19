@@ -105,7 +105,8 @@ that flashes by or reads too fast is held longer where the next cue leaves room.
 change and anything `check` would still report, such as a line that is simply too long.
 
 In CI, `--format github` turns each problem into an annotation on the pull request, and
-`--format json` prints one report (file, cue number, start time and message) for other tools:
+`--format json` prints one report (file, cue number, start time, line and message) for other
+tools. Annotations point at the cue's timing line in `.srt`/`.vtt` and its `Dialogue:` line in `.ass`:
 
 ```yaml
 - run: vf subtitle check subs/*.srt --format github
@@ -178,6 +179,8 @@ Add `lint: true` to the step's params to stop it before FFmpeg runs when the cue
 break the `vf subtitle check` limits, or give your own limits, e.g.
 `lint: {max_cps: 17, min_duration: 0}` (`0` turns a limit off). With two languages each one is
 checked on its own and problems start with `params.lang` / `lang_top` (or `bottom` / `top`).
+Add `fix: true` (or `fix: {gap: 0.2, min_duration: 1}`) to run `vf subtitle fix` on each
+language first, so small overlaps and flash cues don't stop the step.
 
 Try it with `vf --workspace ./local/subs run examples/hello_subtitles.yaml`. In the sidecar
 `.srt` (and any `.srt` VideoFactory writes), location titles start with the `{\an7}` tag, so VLC,

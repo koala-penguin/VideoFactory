@@ -15,6 +15,7 @@ from videofactory.subtitles import (
     fix_cues,
     lint_cues,
     read_subtitles,
+    write_subtitles,
 )
 
 SRT = (
@@ -91,7 +92,7 @@ def test_check_json_and_github_formats(tmp_path: Path) -> None:
     assert report["ok"] is False
     assert report["files"][0] == {"file": str(good), "cues": 2 - 1, "problems": []}
     assert report["files"][1]["problems"][0] == {
-        "cue": 2, "start": 2.0, "message": "Cue 2 starts at 2.000s before cue 1 ends at 2.500s",
+        "cue": 2, "start": 2.0, "line": 6, "message": "Cue 2 starts at 2.000s before cue 1 ends at 2.500s",
     }
 
     result = runner.invoke(main, ["subtitle", "check", str(bad), str(broken), "--format", "github"])
@@ -99,9 +100,78 @@ def test_check_json_and_github_formats(tmp_path: Path) -> None:
     lines = result.output.splitlines()
     escaped = str(bad).replace(":", "%3A").replace(",", "%2C")
     assert lines[0] == (
-        f"::error file={escaped},title=Subtitle check::Cue 2 starts at 2.000s before cue 1 ends at 2.500s (at 2.000s)"
+        f"::error file={escaped},line=6,title=Subtitle check::"
+        "Cue 2 starts at 2.000s before cue 1 ends at 2.500s (at 2.000s)"
     )
     assert lines[-1].endswith("broken.ass,title=Subtitle check::no cues")
 
     ok = runner.invoke(main, ["subtitle", "check", str(good), "--format", "json"])
     assert ok.exit_code == 0 and json.loads(ok.output)["ok"] is True
+
+
+def test_cue_line_numbers_only_when_they_match_the_cues(tmp_path: Path) -> None:
+    from videofactory.subtitle_cli import cue_line_numbers
+
+    srt = tmp_path / "a.srt"
+    srt.write_text(SRT, encoding="utf-8")
+    assert cue_line_numbers(srt, 2) == [2, 6]
+    assert cue_line_numbers(srt, 3) is None  # never guess when the count is off
+    vtt = tmp_path / "a.vtt"
+    vtt.write_text("WEBVTT\n\nintro\n00:00.000 --> 00:01.000\nHi\n", encoding="utf-8")
+    assert cue_line_numbers(vtt, 1) == [4]
+    ass = tmp_path / "a.ass"
+    write_subtitles([Cue(0, 1, "Hi"), Cue(2, 3, "Yo")], ass)
+    lines = ass.read_text(encoding="utf-8-sig").splitlines()
+    assert [lines[n - 1].startswith("Dialogue:") for n in cue_line_numbers(ass, 2)] == [True, True]
+    sheet = tmp_path / "a.csv"
+    sheet.write_text("text\nHi\n", encoding="utf-8")
+    assert cue_line_numbers(sheet, 1) is None
+
+
+@pytest.mark.parametrize(
+    ("fix", "reason"),
+    [("yes", "params.fix must be true or a mapping"), ({"gap": "x"}, "bad params.fix"),
+     ({"max_cpm": 1}, "params.fix must be true or a mapping")],
+)
+def test_subtitle_step_rejects_bad_fix(tmp_path: Path, fix: object, reason: str) -> None:
+    from videofactory.orchestrator import Orchestrator
+    from videofactory.providers.base import ProviderError, StepSpec
+
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4"}, params={"script": "Hi.", "fix": fix},
+    )
+    with pytest.raises(ProviderError, match=reason):
+        Orchestrator._run_subtitle_step(step, tmp_path)
+
+
+def test_subtitle_step_fix_runs_before_lint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With params.fix the lint passes, so the step goes on to FFmpeg (stubbed here)."""
+    import videofactory.subtitle_burn as burn_mod
+    from videofactory.orchestrator import Orchestrator
+    from videofactory.providers.base import ProviderError, StepSpec
+
+    srt = tmp_path / "in.srt"
+    srt.write_text(SRT, encoding="utf-8")
+    params: dict[str, object] = {"lint": True}
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4", "subtitles": str(srt), "subtitles_top": str(srt)},
+        params=params,
+    )
+    with pytest.raises(ProviderError, match="fail the lint check: bottom: Cue 2 starts"):
+        Orchestrator._run_subtitle_step(step, tmp_path)
+
+    calls: list[Path] = []
+
+    def fake_burn(video, subs, out, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append(Path(subs))
+        Path(out).write_bytes(b"mp4")
+        return Path(out)
+
+    monkeypatch.setattr(burn_mod, "burn_subtitles", fake_burn)  # the step imports it at call time
+    params["fix"] = True
+    out, sidecar = Orchestrator._run_subtitle_step(step, tmp_path)
+    assert calls and out.suffix == ".mp4"
+    ends = sorted((c.style, c.end) for c in read_subtitles(sidecar))
+    assert ends == [("Default", 1.88), ("Default", 2.7), ("Top", 1.88), ("Top", 2.7)]

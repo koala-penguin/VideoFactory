@@ -894,13 +894,16 @@ class Orchestrator:
         (one line per subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. An
         optional second language (``inputs.subtitles_top`` or ``params.script_top``) is shown
         top-centre. ``params.mode: soft`` adds selectable MKV tracks (``params.lang``/``lang_top``)
-        instead of burning. ``params.lint`` (``true`` or a mapping of ``vf subtitle check`` limits)
-        stops the step before FFmpeg when the cues overlap or break a limit.
+        instead of burning. ``params.fix`` (``true`` or ``gap``/``min_duration``/``max_cps``) runs
+        :func:`~videofactory.subtitles.fix_cues` on each language first. ``params.lint`` (``true``
+        or a mapping of ``vf subtitle check`` limits) stops the step before FFmpeg when the cues
+        overlap or break a limit.
         """
         from .subtitle_burn import BurnError, burn_subtitles, iso639_2, mux_subtitles
         from .subtitles import (
             SHEET_SUFFIXES,
             SubtitleError,
+            fix_cues,
             lint_cues,
             merge_dual,
             parse_script,
@@ -967,10 +970,23 @@ class Orchestrator:
             raise _bad("no subtitle lines")
         primary = cues
         top = _load("subtitles_top", "script_top", "second-language subtitles", required=False)
+        if top is not None and not top:
+            raise _bad("no subtitle lines in the second language")
+        fix = p.get("fix", False)
+        if fix is not False and fix is not None:
+            if fix is True:
+                fix = {}
+            if not isinstance(fix, dict) or set(fix) - {"gap", "min_duration", "max_cps"}:
+                raise _bad("params.fix must be true or a mapping of gap, min_duration and max_cps")
+            limits = {k: (v if k == "gap" or v != 0 else None) for k, v in fix.items()}
+            try:
+                primary = fix_cues(primary, **limits)[0]
+                top = None if top is None else fix_cues(top, **limits)[0]
+            except (SubtitleError, TypeError) as exc:
+                raise _bad(f"bad params.fix: {exc}") from exc
+            cues = primary
         if top is not None:
-            if not top:
-                raise _bad("no subtitle lines in the second language")
-            cues = merge_dual(cues, top)
+            cues = merge_dual(primary, top)
         mode = p.get("mode", "burn")
         if mode not in ("burn", "soft"):
             raise _bad("params.mode must be 'burn' or 'soft'")

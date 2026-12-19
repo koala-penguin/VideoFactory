@@ -297,6 +297,26 @@ def subtitle_check(
 _CUE_REF = re.compile(r"^Cue (\d+)")
 
 
+def cue_line_numbers(path: Path, count: int) -> list[int] | None:
+    """The line where each cue starts in an .srt/.vtt (its timing line) or .ass (its Dialogue line).
+
+    Returns None when the file's cue lines don't match the ``count`` parsed cues one to one (for
+    example a sheet, or an SRT block the reader skipped), so no line is ever guessed.
+    """
+    ext = path.suffix.lower()
+    if ext not in (".srt", ".vtt", ".ass", ".ssa"):
+        return None
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if ext in (".ass", ".ssa"):
+        found = [n for n, line in enumerate(lines, start=1) if line.lstrip().lower().startswith("dialogue:")]
+    else:
+        found = [n for n, line in enumerate(lines, start=1) if "-->" in line]
+    return found if len(found) == count else None
+
+
 def _gh_escape(text: str, *, prop: bool = False) -> str:
     text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     return text.replace(":", "%3A").replace(",", "%2C") if prop else text
@@ -307,18 +327,22 @@ def _report_problems(
 ) -> None:
     """Print one file's check result as text or a GitHub annotation, or add it to the JSON report."""
     items = []
+    line_of = cue_line_numbers(path, len(cues)) if cues else None
     for problem in problems:
         match = _CUE_REF.match(problem)
         index = int(match.group(1)) if match else None
-        start = cues[index - 1].start if index is not None and 0 < index <= len(cues) else None
-        items.append({"cue": index, "start": start, "message": problem})
+        known = index is not None and 0 < index <= len(cues)
+        start = cues[index - 1].start if known else None
+        line = line_of[index - 1] if known and line_of else None
+        items.append({"cue": index, "start": start, "line": line, "message": problem})
     if out_format == "json":
         report.append({"file": str(path), "cues": count, "problems": items})
         return
     for item in items:
         if out_format == "github":
             at = f" (at {item['start']:.3f}s)" if item["start"] is not None else ""
-            click.echo(f"::error file={_gh_escape(str(path), prop=True)},title=Subtitle check::"
+            where = f",line={item['line']}" if item["line"] is not None else ""
+            click.echo(f"::error file={_gh_escape(str(path), prop=True)}{where},title=Subtitle check::"
                        f"{_gh_escape(str(item['message']) + at)}")
         else:
             click.echo(f"{path}: {item['message']}", err=str(item["message"]).startswith("error: "))
