@@ -362,7 +362,8 @@ FILES may be .srt, .ass, .vtt or a .csv/.tsv dialogue sheet (timed at the defaul
 speed, as `vf subtitle build` would).
 
 Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
-that start or end after the video's end are flagged too.
+that start or end after the video's end are flagged too. `--format github` prints each problem
+as an error annotation, shown on the pull request's changed files.
 
 ```text
 vf subtitle check [OPTIONS] FILES...
@@ -376,6 +377,7 @@ vf subtitle check [OPTIONS] FILES...
 | `--max-lines INTEGER RANGE` | Most lines per cue; 0 turns it off.  [default: 2; x>=0] |
 | `--min-duration FLOAT RANGE` | Shortest time on screen in seconds; 0 turns it off.  [default: 0.7; x>=0] |
 | `--video FILE` | Also flag cues that run past the end of this video. |
+| `--format [text\|json\|github]` | json: one report for all FILES; github: workflow-command annotations for GitHub Actions.  [default: text] |
 | `--help` | Show this message and exit. |
 
 ## `vf subtitle convert`
@@ -412,6 +414,30 @@ vf subtitle extract [OPTIONS] VIDEO
 | `--track INTEGER RANGE` | Subtitle track number (0 = first).  [default: 0; x>=0] |
 | `--out FILE` | Subtitle file to write (.srt, .ass or .vtt). Default: VIDEO's name with the track language and .srt. |
 | `--list` | Only list the subtitle tracks. |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle fix`
+
+Fix overlapping, flashing and too-fast cues in SOURCE without moving any start time.
+
+A cue that runs into the next one is trimmed to end --gap seconds before it; a cue that is too
+short or too fast to read is held longer where the next cue leaves room. Prints each change,
+then whatever `vf subtitle check` would still report.
+
+```text
+vf subtitle fix [OPTIONS] SOURCE
+```
+
+| Option | Description |
+| --- | --- |
+| `SOURCE` |  |
+| `--out FILE` | Output file (default: SOURCE with .fixed before the extension). |
+| `--gap FLOAT RANGE` | Seconds left between a trimmed cue and the next one.  [default: 0.12; x>=0] |
+| `--min-duration FLOAT RANGE` | Hold cues at least this long where there's room; 0 turns it off.  [default: 0.7; x>=0] |
+| `--max-cps FLOAT RANGE` | Hold fast cues long enough to read at this speed where there's room; 0 turns it off.  [default: 20.0; x>=0] |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
 | `--help` | Show this message and exit. |
 
 ## `vf subtitle merge`

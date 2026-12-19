@@ -99,6 +99,18 @@ vf subtitle check film.ko.srt --max-cps 17 --min-duration 0   # stricter speed, 
 
 `vf subtitle build --lint` runs the same limits on new subtitles and writes nothing if any fail.
 
+`vf subtitle fix film.ko.srt` repairs what it can without moving any start time and writes
+`film.ko.fixed.srt`: a cue that runs into the next one ends `--gap` (0.12 s) before it, and a cue
+that flashes by or reads too fast is held longer where the next cue leaves room. It prints each
+change and anything `check` would still report, such as a line that is simply too long.
+
+In CI, `--format github` turns each problem into an annotation on the pull request, and
+`--format json` prints one report (file, cue number, start time and message) for other tools:
+
+```yaml
+- run: vf subtitle check subs/*.srt --format github
+```
+
 ### Fix sync and re-time after translating
 
 ```bash

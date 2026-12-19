@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 import click
@@ -28,6 +29,7 @@ from .subtitles import (
     SUBTITLE_SUFFIXES,
     SubtitleError,
     cues_to_sheet,
+    fix_cues,
     lint_cues,
     merge_dual,
     parse_script,
@@ -238,9 +240,12 @@ def subtitle_convert(
               help="Shortest time on screen in seconds; 0 turns it off.")
 @click.option("--video", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
               help="Also flag cues that run past the end of this video.")
+@click.option("--format", "out_format", type=click.Choice(["text", "json", "github"]), default="text",
+              show_default=True,
+              help="json: one report for all FILES; github: workflow-command annotations for GitHub Actions.")
 def subtitle_check(
     files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float,
-    video: Path | None,
+    video: Path | None, out_format: str,
 ) -> None:
     """Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
 
@@ -248,15 +253,17 @@ def subtitle_check(
     speed, as `vf subtitle build` would).
 
     Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
-    that start or end after the video's end are flagged too.
+    that start or end after the video's end are flagged too. `--format github` prints each problem
+    as an error annotation, shown on the pull request's changed files.
     """
     failed = 0
     length: float | None = None
+    report: list[dict[str, object]] = []
     for path in files:
         try:
             cues = read_subtitles(path)
         except (SubtitleError, UnicodeDecodeError) as exc:
-            click.echo(f"{path}: error: {exc}", err=True)
+            _report_problems(out_format, report, path, [], [f"error: {exc}"], 0)
             failed += 1
             continue
         try:
@@ -278,14 +285,45 @@ def subtitle_check(
                     problems.append(f"Cue {index} starts at {cue.start:.3f}s, after the video ends ({length:.3f}s)")
                 elif cue.end > length + 0.05:
                     problems.append(f"Cue {index} ends at {cue.end:.3f}s, after the video ends ({length:.3f}s)")
-        for problem in problems:
-            click.echo(f"{path}: {problem}")
+        _report_problems(out_format, report, path, cues, problems, len(cues))
         if problems:
             failed += 1
-        else:
-            click.echo(f"{path}: OK ({len(cues)} cues)")
+    if out_format == "json":
+        click.echo(json.dumps({"ok": not failed, "files": report}, indent=2, ensure_ascii=False))
     if failed:
         raise SystemExit(1)
+
+
+_CUE_REF = re.compile(r"^Cue (\d+)")
+
+
+def _gh_escape(text: str, *, prop: bool = False) -> str:
+    text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+def _report_problems(
+    out_format: str, report: list[dict[str, object]], path: Path, cues: list[Cue], problems: list[str], count: int
+) -> None:
+    """Print one file's check result as text or a GitHub annotation, or add it to the JSON report."""
+    items = []
+    for problem in problems:
+        match = _CUE_REF.match(problem)
+        index = int(match.group(1)) if match else None
+        start = cues[index - 1].start if index is not None and 0 < index <= len(cues) else None
+        items.append({"cue": index, "start": start, "message": problem})
+    if out_format == "json":
+        report.append({"file": str(path), "cues": count, "problems": items})
+        return
+    for item in items:
+        if out_format == "github":
+            at = f" (at {item['start']:.3f}s)" if item["start"] is not None else ""
+            click.echo(f"::error file={_gh_escape(str(path), prop=True)},title=Subtitle check::"
+                       f"{_gh_escape(str(item['message']) + at)}")
+        else:
+            click.echo(f"{path}: {item['message']}", err=str(item["message"]).startswith("error: "))
+    if not items and out_format == "text":
+        click.echo(f"{path}: OK ({count} cues)")
 
 
 def _derived_output(source: Path, out_file: Path | None, tag: str) -> tuple[Path, str]:
@@ -303,6 +341,49 @@ def _read_or_fail(source: Path) -> list[Cue]:
         return read_subtitles(source)
     except (SubtitleError, UnicodeDecodeError) as exc:
         raise click.ClickException(f"{source}: {exc}") from exc
+
+
+@subtitle.command("fix")
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output file (default: SOURCE with .fixed before the extension).")
+@click.option("--gap", default=0.12, show_default=True, type=click.FloatRange(min=0),
+              help="Seconds left between a trimmed cue and the next one.")
+@click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
+              help="Hold cues at least this long where there's room; 0 turns it off.")
+@click.option("--max-cps", default=LINT_DEFAULTS["max_cps"], show_default=True, type=click.FloatRange(min=0),
+              help="Hold fast cues long enough to read at this speed where there's room; 0 turns it off.")
+@_with_ass_options
+def subtitle_fix_cmd(
+    source: Path, out_file: Path | None, gap: float, min_duration: float, max_cps: float,
+    width: int, height: int, font: str,
+) -> None:
+    """Fix overlapping, flashing and too-fast cues in SOURCE without moving any start time.
+
+    A cue that runs into the next one is trimmed to end --gap seconds before it; a cue that is too
+    short or too fast to read is held longer where the next cue leaves room. Prints each change,
+    then whatever `vf subtitle check` would still report.
+    """
+    if out_file is not None and out_file.suffix.lower() in SHEET_SUFFIXES:
+        raise click.BadParameter("write .srt, .ass or .vtt; use `vf subtitle sheet` for a sheet", param_hint="--out")
+    default = source.with_suffix(".srt") if source.suffix.lower() in SHEET_SUFFIXES else source
+    out, fmt = _derived_output(default, out_file, "fixed")
+    if out.resolve() == source.resolve():
+        raise click.BadParameter("output is the same file as the input", param_hint="--out")
+    try:
+        fixed, notes = fix_cues(_read_or_fail(source), gap=gap, min_duration=min_duration or None, max_cps=max_cps or None)
+    except SubtitleError as exc:
+        raise click.ClickException(str(exc)) from exc
+    for note in notes:
+        click.echo(note)
+    try:
+        write_subtitles(fixed, out, **_ass_options(fmt, width, height, font))
+    except SubtitleError as exc:
+        raise click.ClickException(str(exc)) from exc
+    left = lint_cues(fixed, min_duration=min_duration, max_cps=max_cps)
+    click.echo(f"Wrote {len(fixed)} cues with {len(notes)} change(s): {out}")
+    for problem in left:
+        click.echo(f"still: {problem}", err=True)
 
 
 @subtitle.command("sync")

@@ -641,6 +641,64 @@ def lint_cues(cues: Sequence[Cue], **limits: float | None) -> list[str]:
     )
 
 
+
+def fix_cues(
+    cues: Sequence[Cue],
+    *,
+    gap: float = 0.12,
+    min_duration: float | None = LINT_DEFAULTS["min_duration"],
+    max_cps: float | None = LINT_DEFAULTS["max_cps"],
+) -> tuple[list[Cue], list[str]]:
+    """Fix timing problems that :func:`lint_cues` reports, without moving any start time.
+
+    Within each style (dialogue, titles and the top language are separate): a cue that runs into
+    the next one ends ``gap`` seconds before it starts; a cue shown too briefly or read too fast
+    (``min_duration``, ``max_cps``) is held longer, as far as the next cue allows. Starts, text
+    and order never change. Returns the fixed cues (same order as given) and one note per change,
+    numbered like :func:`validate_cues` (1-based, file order).
+    """
+    for name, value in (("gap", gap), ("min_duration", min_duration), ("max_cps", max_cps)):
+        if value is not None and (isinstance(value, bool) or not math.isfinite(value) or value < 0):
+            raise SubtitleError(f"{name} must be a finite number of 0 or more")
+    items = list(cues)
+    ends = [c.end for c in items]
+    notes: list[str] = []
+    by_style: dict[str, list[int]] = {}
+    for i, cue in enumerate(items):
+        by_style.setdefault(cue.style, []).append(i)
+    for indexes in by_style.values():
+        indexes.sort(key=lambda i: (items[i].start, i))
+        for pos, i in enumerate(indexes):
+            cue = items[i]
+            nxt = items[indexes[pos + 1]].start if pos + 1 < len(indexes) else None
+            limit = None if nxt is None else round(nxt - gap, 3)
+            end = ends[i]
+            if limit is not None and end > nxt:
+                if limit > cue.start:
+                    end = limit
+                    notes.append(f"Cue {i + 1}: ends at {end:.3f}s so it no longer overlaps the next cue")
+                else:
+                    notes.append(f"Cue {i + 1}: starts too close to the next cue to fix by trimming; left as is")
+            want = 0.0
+            if min_duration:
+                want = min_duration
+            if max_cps:
+                want = max(want, _reading_units(cue.text) / max_cps)
+            if want and end - cue.start < want - 1e-9:
+                room = math.ceil((cue.start + want) * 1000) / 1000
+                while room - cue.start < want:  # float subtraction can land a hair short; lint must pass
+                    room = round(room + 0.001, 3)
+                target = room if limit is None else min(room, max(limit, end))
+                if target > end:
+                    notes.append(
+                        f"Cue {i + 1}: held to {target - cue.start:.2f}s (was {end - cue.start:.2f}s)"
+                        + ("" if target >= room else ", as long as the next cue allows")
+                    )
+                    end = target
+            ends[i] = end
+    return [replace(c, end=e) if e != c.end else c for c, e in zip(items, ends)], notes
+
+
 def validate_cues(
     cues: Sequence[Cue],
     *,
