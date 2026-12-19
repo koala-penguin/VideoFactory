@@ -53,7 +53,8 @@ ASS output takes `--width`/`--height` (the script's resolution, default 1920x108
 Check finished files before delivery or in CI. `vf subtitle check` lists overlapping cues, cues
 read faster than 20 columns per second, lines wider than 42 columns (Korean, Japanese and Chinese
 characters count as 2), cues with more than 2 lines, and cues shown for under 0.7 s. It exits with
-status 1 when any file has a problem; pass `0` to any limit to turn that check off.
+status 1 when any file has a problem; pass `0` to any limit to turn that check off. Add
+`--video film.mp4` to also flag cues that start or end after the video does.
 
 ```bash
 vf subtitle check film.ko.srt film.en.srt
@@ -139,6 +140,7 @@ font options as `burn`.
 
 A `video.subtitle` step can burn two languages at once: add `inputs.subtitles_top` or
 `params.script_top` for the second language, shown top-centre.
+With `params.mode: soft` (and `params.lang`, plus `params.lang_top` for a second language) the step adds selectable MKV tracks instead of burning.
 
 ### Soft subtitles (selectable tracks)
 

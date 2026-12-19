@@ -891,11 +891,13 @@ class Orchestrator:
         Subtitles come from ``inputs.subtitles`` (an .srt/.ass file or ``step:`` output) or from an
         inline ``params.script`` written like a ``vf subtitle build`` script (one line per
         subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. An optional second
-        language (``inputs.subtitles_top`` or ``params.script_top``) is shown top-centre. ``params.lint``
+        language (``inputs.subtitles_top`` or ``params.script_top``) is shown top-centre.
+        ``params.mode: soft`` adds selectable MKV tracks (``params.lang``/``lang_top``) instead of
+        burning. ``params.lint``
         (``true`` or a mapping of ``vf subtitle check`` limits) stops the step before FFmpeg when
         the cues overlap or break a limit.
         """
-        from .subtitle_burn import BurnError, burn_subtitles
+        from .subtitle_burn import BurnError, burn_subtitles, iso639_2, mux_subtitles
         from .subtitles import (
             SubtitleError,
             lint_cues,
@@ -946,11 +948,28 @@ class Orchestrator:
         cues = _load("subtitles", "script", "subtitles", required=True) or []
         if not cues:
             raise _bad("no subtitle lines")
+        primary = cues
         top = _load("subtitles_top", "script_top", "second-language subtitles", required=False)
         if top is not None:
             if not top:
                 raise _bad("no subtitle lines in the second language")
             cues = merge_dual(cues, top)
+        mode = p.get("mode", "burn")
+        if mode not in ("burn", "soft"):
+            raise _bad("params.mode must be 'burn' or 'soft'")
+        langs: list[str] = []
+        if mode == "soft":
+            wanted = [("lang", True), ("lang_top", top is not None)]
+            for key, needed in wanted:
+                if not needed:
+                    continue
+                value = p.get(key)
+                if not isinstance(value, str):
+                    raise _bad(f"params.{key} is needed for soft subtitles (e.g. ko, en, jpn)")
+                try:
+                    langs.append(iso639_2(value))
+                except BurnError as exc:
+                    raise _bad(f"params.{key}: {exc}") from exc
         lint = p.get("lint", False)
         if lint is not False and lint is not None:
             if lint is True:
@@ -975,6 +994,21 @@ class Orchestrator:
         stem = f"{step.step_id}_{step.name}"
         srt = out_dir / f"{stem}.srt"
         write_subtitles(cues, srt)
+        if mode == "soft":
+            track_files = [out_dir / f"{stem}.track0.ass"]
+            write_subtitles(primary, track_files[0])
+            if top is not None:
+                track_files.append(out_dir / f"{stem}.track1.ass")
+                write_subtitles(top, track_files[1])
+            out = out_dir / f"{stem}.mkv"
+            try:
+                mux_subtitles(Path(video), list(zip(track_files, langs)), out)
+            except BurnError as exc:
+                raise _bad(str(exc)) from exc
+            finally:
+                for f in track_files:
+                    f.unlink(missing_ok=True)
+            return [out, srt]
         ass = out_dir / f"{stem}.ass"
         write_subtitles(cues, ass)
         out = out_dir / f"{stem}.mp4"

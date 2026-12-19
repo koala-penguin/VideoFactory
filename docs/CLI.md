@@ -353,7 +353,8 @@ vf subtitle burn [OPTIONS] VIDEO SUBS
 
 Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
 
-Exits with status 1 when any file has a problem, so it can guard a CI job.
+Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
+that start or end after the video's end are flagged too.
 
 ```text
 vf subtitle check [OPTIONS] FILES...
@@ -366,6 +367,7 @@ vf subtitle check [OPTIONS] FILES...
 | `--max-width INTEGER RANGE` | Widest allowed line in columns; 0 turns it off.  [default: 42; x>=0] |
 | `--max-lines INTEGER RANGE` | Most lines per cue; 0 turns it off.  [default: 2; x>=0] |
 | `--min-duration FLOAT RANGE` | Shortest time on screen in seconds; 0 turns it off.  [default: 0.7; x>=0] |
+| `--video FILE` | Also flag cues that run past the end of this video. |
 | `--help` | Show this message and exit. |
 
 ## `vf subtitle convert`

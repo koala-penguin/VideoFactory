@@ -179,3 +179,53 @@ def test_subtitle_step_burns_two_languages(tmp_path: Path) -> None:
     assert sorted((c.text, c.style) for c in read_subtitles(sidecar)) == [
         ("Hello.", "Top"), ("서울", "Title"), ("안녕하세요.", "Default"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("params", "reason"),
+    [
+        ({"script": "hi", "mode": "hard"}, "params.mode must be"),
+        ({"script": "hi", "mode": "soft"}, "params.lang is needed"),
+        ({"script": "hi", "mode": "soft", "lang": "korean"}, "params.lang: Unknown language"),
+        ({"script": "hi", "script_top": "yo", "mode": "soft", "lang": "ko"}, "params.lang_top is needed"),
+    ],
+)
+def test_soft_mode_needs_valid_languages(tmp_path: Path, params: dict, reason: str) -> None:
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4"}, params=params,
+    )
+    with pytest.raises(ProviderError, match=reason):
+        Orchestrator._run_subtitle_step(step, tmp_path)
+
+
+@needs_burn
+def test_soft_mode_adds_tracks_instead_of_burning(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import subtitle_tracks
+
+    manifest_path = tmp_path / "soft.yaml"
+    manifest_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "soft_subs",
+                "steps": [
+                    {"name": "clip", "type": "video.synthetic", "backend": "local",
+                     "params": {"duration": 3, "width": 320, "height": 180}},
+                    {"name": "subs", "type": "video.subtitle", "backend": "local",
+                     "inputs": {"video": "step:clip"},
+                     "params": {"mode": "soft", "lang": "ko", "lang_top": "en",
+                                "script": "@title 서울\n안녕하세요.", "script_top": "Hello."}},
+                ],
+            },
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    video, sidecar = outputs["subs"]
+    assert video.suffix == ".mkv" and verify_media(video)["has_audio"] is True
+    assert [t["language"] for t in subtitle_tracks(video)] == ["kor", "eng"]
+    assert [t["codec"] for t in subtitle_tracks(video)] == ["ass", "ass"]
+    assert sorted(c.style for c in read_subtitles(sidecar)) == ["Default", "Title", "Top"]
+    assert not list((tmp_path / "outputs" / "local").glob("*.track*.ass"))

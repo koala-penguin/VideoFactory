@@ -344,3 +344,18 @@ def _container_start(video: Path) -> float:
     except (TypeError, ValueError):
         return 0.0
     return value if math.isfinite(value) and 0 < value < 5 else 0.0
+
+
+def video_duration(video: Path) -> float:
+    """Length of ``video`` in seconds (container duration)."""
+    ffprobe = find_ffmpeg_bin("ffprobe")
+    proc = _run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(video)], timeout=30)
+    if proc.returncode != 0:
+        raise BurnError(f"ffprobe could not read {video}: {proc.stderr.strip()}")
+    try:
+        value = float((json.loads(proc.stdout or "{}").get("format") or {}).get("duration"))
+    except (TypeError, ValueError):
+        raise BurnError(f"No duration for {video}") from None
+    if not math.isfinite(value) or value <= 0:
+        raise BurnError(f"No duration for {video}")
+    return value

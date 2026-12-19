@@ -188,3 +188,18 @@ def test_cli_mux_guesses_languages_and_extract_lists(tmp_path: Path) -> None:
     nolang.write_text("1\n00:00:00,500 --> 00:00:01,500\nx\n", encoding="utf-8")
     guess = runner.invoke(main, ["subtitle", "mux", str(clip), str(nolang)])
     assert guess.exit_code != 0 and "pass --lang" in guess.output
+
+
+def test_check_flags_cues_past_the_end_of_the_video(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "clip.mp4")  # 2 s
+    subs = tmp_path / "s.srt"
+    subs.write_text(
+        "1\n00:00:00,200 --> 00:00:01,500\nfine\n\n2\n00:00:01,200 --> 00:00:03,000\nruns over\n\n"
+        "3\n00:00:05,000 --> 00:00:06,000\nafter the end\n",
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(main, ["subtitle", "check", str(subs), "--video", str(clip), "--min-duration", "0"])
+    assert result.exit_code == 1
+    assert "Cue 2 ends at 3.000s, after the video ends" in result.output
+    assert "Cue 3 starts at 5.000s, after the video ends" in result.output
+    assert "Cue 1" not in result.output

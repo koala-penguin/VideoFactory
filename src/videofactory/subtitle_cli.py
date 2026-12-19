@@ -16,6 +16,7 @@ from .subtitle_burn import (
     mux_subtitles,
     preview_frame,
     subtitle_tracks,
+    video_duration,
 )
 from .subtitles import (
     DEFAULT_CPS,
@@ -221,14 +222,19 @@ def subtitle_convert(
               help="Most lines per cue; 0 turns it off.")
 @click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
               help="Shortest time on screen in seconds; 0 turns it off.")
+@click.option("--video", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
+              help="Also flag cues that run past the end of this video.")
 def subtitle_check(
-    files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float
+    files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float,
+    video: Path | None,
 ) -> None:
     """Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
 
-    Exits with status 1 when any file has a problem, so it can guard a CI job.
+    Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
+    that start or end after the video's end are flagged too.
     """
     failed = 0
+    length: float | None = None
     for path in files:
         try:
             cues = read_subtitles(path)
@@ -244,6 +250,17 @@ def subtitle_check(
             raise click.ClickException(str(exc)) from exc
         if not cues:
             problems.append("no cues")
+        if video is not None:
+            if length is None:
+                try:
+                    length = video_duration(video)
+                except BurnError as exc:
+                    raise click.ClickException(str(exc)) from exc
+            for index, cue in enumerate(cues, start=1):
+                if cue.start >= length:
+                    problems.append(f"Cue {index} starts at {cue.start:.3f}s, after the video ends ({length:.3f}s)")
+                elif cue.end > length + 0.05:
+                    problems.append(f"Cue {index} ends at {cue.end:.3f}s, after the video ends ({length:.3f}s)")
         for problem in problems:
             click.echo(f"{path}: {problem}")
         if problems:
