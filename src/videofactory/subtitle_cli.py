@@ -120,7 +120,8 @@ def subtitle_build(
     """Time a plain-text SCRIPT by reading speed.
 
     One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
-    '@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title (ASS output).
+    '@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title; '@pause 1.5' leaves
+    a silent gap; '@hold 4' shows the next line for exactly 4 seconds.
     """
     fmt = _format_of(out_file, fmt, "srt")
     out = out_file or default_output_path(script, fmt, lang)

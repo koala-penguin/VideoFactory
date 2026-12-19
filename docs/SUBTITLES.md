@@ -22,6 +22,8 @@ One subtitle per line, in any language (UTF-8). Lines that start with `#` are co
 | `@at 12.5` / `@at 1:02.5` / `@at 0:01:02.5` | Start the next subtitle at this time, e.g. at a scene cut. It can't go back before the previous subtitle ends. |
 | `@title Seoul, 2049` | A location title, top-left, from the current time for `--title-duration` seconds (default 3). It overlays the dialogue and doesn't move the timing. |
 | `@title(4) Seoul` | The same, shown for 4 seconds. |
+| `@pause 1.5` | Leave 1.5 seconds with no subtitle before the next line. |
+| `@hold 4` | Show the next line for exactly 4 seconds instead of its reading time, e.g. for a line spoken slowly. |
 
 ## 2. Build subtitles
 

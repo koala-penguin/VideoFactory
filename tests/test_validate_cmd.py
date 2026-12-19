@@ -67,3 +67,16 @@ def test_plan_reports_dependency_errors_without_traceback(tmp_path: Path) -> Non
     )
     result = CliRunner().invoke(main, ["--workspace", str(tmp_path / "ws"), "plan", str(bad)])
     assert result.exit_code == 1 and "unknown step 'zz'" in result.output and "Traceback" not in result.output
+
+
+def test_validate_json(tmp_path: Path) -> None:
+    import json
+
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(BAD, encoding="utf-8")
+    good = ROOT / "examples" / "hello_offline.yaml"
+    result = CliRunner().invoke(main, ["validate", "--json", str(good), str(bad)])
+    assert result.exit_code == 1
+    data = json.loads(result.output)
+    assert data[0] == {"path": str(good), "ok": True, "name": "hello_offline", "steps": 4, "problems": []}
+    assert data[1]["ok"] is False and data[1]["name"] == "t" and len(data[1]["problems"]) == 3

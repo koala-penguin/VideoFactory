@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -398,3 +399,33 @@ def test_lint_cues_rejects_non_finite_limits(bad: float) -> None:
     for key in ("max_cps", "max_width", "max_lines", "min_duration"):
         with pytest.raises(SubtitleError, match="finite number"):
             lint_cues([Cue(0.0, 2.0, "ok")], **{key: bad})
+
+
+def test_script_pause_and_hold() -> None:
+    cues = parse_script("Hello there.\n@pause 2\nAfter the pause.\n@hold 4\nHeld line.\nNormal again.")
+    assert [(c.start, c.end, c.text) for c in cues] == [
+        (0.0, 1.0, "Hello there."),
+        (3.12, 4.12, "After the pause."),
+        (4.24, 8.24, "Held line."),
+        (8.36, 9.36, "Normal again."),
+    ]
+    # @pause also works with clock syntax, and @at still may not go backwards past a hold.
+    assert parse_script("@pause 0:01.5\nHi.")[0].start == 1.5
+    with pytest.raises(SubtitleError, match="Line 3: @at 1 is before"):
+        parse_script("@hold 5\nLong.\n@at 1\nNext.")
+
+
+@pytest.mark.parametrize(
+    ("script", "message"),
+    [
+        ("@pause\nHi.", "Line 1: use '@pause <seconds>'"),
+        ("@hold(2) 3\nHi.", "Line 1: use '@hold <seconds>'"),
+        ("@pause 0\nHi.", "Line 1: @pause needs a positive time"),
+        ("@pause soon\nHi.", "Line 1"),
+        ("Hi.\n@hold 3", "@hold must be followed by a subtitle line"),
+        ("@wait 3\nHi.", "use @at, @pause, @hold or @title"),
+    ],
+)
+def test_script_pause_and_hold_errors(script: str, message: str) -> None:
+    with pytest.raises(SubtitleError, match=re.escape(message) if message.startswith(("Line", "use")) else message):
+        parse_script(script)

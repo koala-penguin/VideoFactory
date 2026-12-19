@@ -266,6 +266,9 @@ def parse_script(
     - ``@title Seoul, 2049`` shows a top-left location title from the current time for
       ``title_duration`` seconds; ``@title(4) Seoul`` shows it for 4 seconds. Titles overlay the
       dialogue and do not move the time cursor.
+    - ``@pause 1.5`` leaves 1.5 s of silence (no subtitle) before the next line.
+    - ``@hold 4`` shows the next line for exactly 4 s instead of its reading time (each cue, if
+      the line is long enough to split).
     """
     gap = float(timing.get("gap", 0.12))
     if title_duration <= 0 or not math.isfinite(title_duration):
@@ -274,17 +277,20 @@ def parse_script(
     cursor = float(start)
     floor = 0.0  # earliest allowed @at: end of the last dialogue cue
     pending: list[str] = []
+    hold: float | None = None  # set by @hold: exact on-screen time for the next line's cues
 
-    def flush() -> None:
+    def add(lines: list[str], **overrides: float) -> None:
         nonlocal cursor, floor
-        if not pending:
-            return
-        timed = auto_time(pending, start=cursor, **timing)  # type: ignore[arg-type]
+        timed = auto_time(lines, start=cursor, **{**timing, **overrides})  # type: ignore[arg-type]
         cues.extend(timed)
-        pending.clear()
         if timed:
             floor = timed[-1].end
             cursor = round(floor + gap, 3)
+
+    def flush() -> None:
+        if pending:
+            add(list(pending))
+            pending.clear()
 
     text = text.lstrip("\ufeff")
     for line_no, raw in enumerate(text.splitlines(), start=1):
@@ -292,14 +298,31 @@ def parse_script(
         if not line or line.startswith("#"):
             continue
         if not line.startswith("@"):
-            pending.append(line)
+            if hold is None:
+                pending.append(line)
+            else:
+                flush()
+                add([line], min_duration=hold, max_duration=hold)
+                hold = None
             continue
         match = _DIRECTIVE.match(line)
-        if not match or match.group("name") not in ("at", "title"):
-            raise SubtitleError(f"Line {line_no}: unknown directive {line.split()[0]!r} (use @at or @title)")
+        if not match or match.group("name") not in ("at", "title", "pause", "hold"):
+            raise SubtitleError(
+                f"Line {line_no}: unknown directive {line.split()[0]!r} (use @at, @pause, @hold or @title)"
+            )
         flush()
         name, arg, rest = match.group("name"), match.group("arg"), (match.group("rest") or "").strip()
-        if name == "at":
+        if name in ("pause", "hold"):
+            if arg is not None or not rest:
+                raise SubtitleError(f"Line {line_no}: use '@{name} <seconds>', e.g. '@{name} 1.5'")
+            seconds = _parse_clock(rest, line_no)
+            if seconds <= 0:
+                raise SubtitleError(f"Line {line_no}: @{name} needs a positive time")
+            if name == "pause":
+                cursor = round(cursor + seconds, 3)
+            else:
+                hold = seconds
+        elif name == "at":
             if arg is not None or not rest:
                 raise SubtitleError(f"Line {line_no}: use '@at <time>', e.g. '@at 12.5'")
             target = _parse_clock(rest, line_no)
@@ -316,6 +339,8 @@ def parse_script(
                 raise SubtitleError(f"Line {line_no}: title duration must be > 0")
             cues.append(location_title(rest, cursor, duration))
     flush()
+    if hold is not None:
+        raise SubtitleError("@hold must be followed by a subtitle line")
     return cues
 
 

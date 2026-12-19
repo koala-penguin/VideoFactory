@@ -140,6 +140,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `docs/` and example READMEs for `vf ...` calls and fails on an unknown command, subcommand or
   option; CI now runs `vf validate examples/*.yaml` on every OS. 11 tests.
 
+- **Script `@pause` and `@hold`, `vf validate --json`**: subtitle scripts gain `@pause <seconds>`
+  (a silent gap before the next line) and `@hold <seconds>` (show the next line for exactly that
+  long), with line-numbered errors; `vf validate --json` prints one result per manifest (path, ok,
+  name, step count, problems). 9 tests.
+
 ### Changed & Fixed
 - **Fix red CI on `main` (Ubuntu only) after 5a900d5**: `test_upload_ref_files_detects_filename_remove_button` passed a Windows path, which is not a path on Linux/macOS, so the Gemini Web upload file name never matched; the test now uses a native path. `docs/CLI.md` regenerated with the indentation-free renderer.
 - **Fix red CI on `main` after #9**: `docs/CLI.md` freshness test failed on Python 3.11 and 3.12 because those versions keep docstring indentation in click's help text (3.13 strips it); the generator now runs `inspect.cleandoc`, so the page is identical on every supported Python. Lint limits that are NaN or infinite are rejected with a clear error (review note on #9) instead of slipping past the check or raising `OverflowError`. 7 tests.
