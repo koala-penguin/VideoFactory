@@ -386,3 +386,19 @@ vf subtitle convert [OPTIONS] SOURCE
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
 | `--help` | Show this message and exit. |
+
+## `vf validate`
+
+Check MANIFESTS (fields, step types, models, routing, dependencies) without running anything.
+
+Reports every problem in each file and exits with status 1 if any file has one, so it can
+guard a CI job. Nothing is written to the workspace.
+
+```text
+vf validate [OPTIONS] MANIFESTS...
+```
+
+| Option | Description |
+| --- | --- |
+| `MANIFESTS...` |  |
+| `--help` | Show this message and exit. |

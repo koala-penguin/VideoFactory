@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://github.com/koala-penguin/VideoFactory/raw/main/docs/manifest.schema.json
 # Offline subtitle demo: a synthetic clip with Korean subtitles and a location title burned in.
 # Needs only FFmpeg with libass (most builds) and Pillow; no logins, credits or GPU.
 #

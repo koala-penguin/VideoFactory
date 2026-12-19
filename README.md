@@ -148,6 +148,7 @@ Check your local environment and preview exact routing + estimated credits with 
 vf doctor                                               # add --json for scripts and CI
 vf plan examples/character_video_template.yaml
 vf plan --json examples/character_video_template.yaml   # machine-readable plan for scripts and CI
+vf validate examples/*.yaml                             # check manifests in CI, writes nothing
 vf models --type video.generate                         # routing order for one step type
 ```
 

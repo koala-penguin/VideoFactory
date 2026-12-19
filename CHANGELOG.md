@@ -130,7 +130,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`vf subtitle convert --lint`**: same guard as `build --lint`, writes nothing when the converted
   subtitles fail the `vf subtitle check` limits. 1 test.
 
+- **`vf validate`**: checks one or more manifests (fields, step types, models, routing,
+  dependencies, character-sheet rule) and lists every problem at once, without writing anything to
+  the workspace; exits 1 for CI. `vf plan` / `vf run` now also show dependency and cycle errors as a
+  one-line error. Example manifests start with a `yaml-language-server` line pointing editors at
+  the published schema. 9 tests.
+
 ### Changed & Fixed
+- **Fix red CI on `main` (Ubuntu only) after 5a900d5**: `test_upload_ref_files_detects_filename_remove_button` passed a Windows path, which is not a path on Linux/macOS, so the Gemini Web upload file name never matched; the test now uses a native path. `docs/CLI.md` regenerated with the indentation-free renderer.
 - **Fix red CI on `main` after #9**: `docs/CLI.md` freshness test failed on Python 3.11 and 3.12 because those versions keep docstring indentation in click's help text (3.13 strips it); the generator now runs `inspect.cleandoc`, so the page is identical on every supported Python. Lint limits that are NaN or infinite are rejected with a clear error (review note on #9) instead of slipping past the check or raising `OverflowError`. 7 tests.
 - **Clear manifest errors**: an unknown step type now fails with the step name and the closest known type ("Unknown step type 'video.subtitel' in step 'a'. Did you mean 'video.subtitle'?") instead of "No active model found", plugin step types count as known, and `vf plan` / `vf run` show manifest and routing mistakes as a one-line error before anything runs instead of a traceback. 4 tests.
 - **Review follow-ups from the 2026-12-19 sprint PR**: `build_orchestrator` now runs plugin discovery once and hands the filtered result to the provider factory, so a plugin dropped for clashing models can't be built for any account; the `video.subtitle` step checks `font_size` and `crf` before FFmpeg runs, so a non-integer YAML value fails as `PRE_SUBMIT` instead of a raw `ValueError`. 5 tests.

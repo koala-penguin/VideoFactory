@@ -70,3 +70,9 @@ def test_vf_schema_prints_and_writes(tmp_path: Path, monkeypatch: pytest.MonkeyP
     out = tmp_path / "s" / "manifest.schema.json"
     written = runner.invoke(main, ["schema", "--out", str(out)])
     assert written.exit_code == 0 and out.read_text(encoding="utf-8") == COMMITTED.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("example", sorted((ROOT / "examples").glob("*.yaml")), ids=lambda p: p.name)
+def test_examples_point_editors_at_the_schema(example: Path) -> None:
+    first = example.read_text(encoding="utf-8").splitlines()[0]
+    assert first == f"# yaml-language-server: $schema={json.loads(COMMITTED.read_text(encoding='utf-8'))['$id']}"
