@@ -345,14 +345,14 @@ def test_srt_keeps_location_titles_top_left_with_an7() -> None:
 
 
 def test_srt_an7_tag_edge_cases() -> None:
-    # Only a leading {\an7} marks a title; other tags and later positions stay as text.
+    # Only a leading {\an7} (title) or {\an8} (top line) is read as a style; later tags stay text.
     parsed = parse_srt(
         "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}top centre\n\n"
         "2\n00:00:03,000 --> 00:00:04,000\nsay {\\an7} here\n\n"
         "3\n00:00:05,000 --> 00:00:06,000\n{\\an7} Busan\n"
     )
     assert [(c.text, c.style) for c in parsed] == [
-        ("{\\an8}top centre", "Default"),
+        ("top centre", "Top"),
         ("say {\\an7} here", "Default"),
         ("Busan", "Title"),
     ]
@@ -489,3 +489,33 @@ def test_retime_cues_keeps_starts_and_never_overlaps() -> None:
     assert validate_cues(out) == []
     with pytest.raises(SubtitleError, match="cps"):
         retime_cues(cues, cps=0)
+
+
+def test_merge_dual_puts_second_language_on_top() -> None:
+    from videofactory.subtitles import TOP_STYLE, merge_dual
+
+    ko = [location_title("서울", 0.0, 3.0), Cue(1.0, 3.0, "안녕하세요.")]
+    en = [Cue(1.0, 3.0, "Hello."), location_title("Seoul", 0.0, 3.0)]
+    merged = merge_dual(ko, en)
+    assert [(c.text, c.style) for c in merged] == [("서울", "Title"), ("안녕하세요.", "Default"), ("Hello.", TOP_STYLE)]
+    assert validate_cues(merged) == []  # same times on different styles don't count as overlap
+    srt = to_srt(merged)
+    assert "{\\an8}Hello." in srt and parse_srt(srt) == merged
+    ass = to_ass(merged, height=1080)
+    top = next(line for line in ass.splitlines() if line.startswith("Style: Top,"))
+    assert top.split(",")[18] == "8" and top.split(",")[2] == str(round(54 * 0.85))  # top-centre, 85% size
+    assert [(c.text, c.style) for c in parse_ass(ass)] == [(c.text, c.style) for c in merged]
+    assert "Style: Top," not in to_ass(ko)
+
+
+def test_subtitle_stats() -> None:
+    from videofactory.subtitles import subtitle_stats
+
+    cues = [location_title("T", 0.0, 3.0), Cue(1.0, 2.0, "가나다라마"), Cue(3.0, 5.0, "ab\ncd")]
+    st = subtitle_stats(cues)
+    assert st["cues"] == 3 and st["titles"] == 1 and st["styles"] == ["Default", "Title"]
+    assert st["first_start"] == 0.0 and st["last_end"] == 5.0 and st["on_screen_s"] == 3.0
+    assert st["max_cps"] == 10.0 and st["fastest_cues"] == [2, 3] and st["mean_cps"] == 6.0
+    assert st["widest_line"] == 10 and st["max_lines"] == 2
+    empty = subtitle_stats([])
+    assert empty["cues"] == 0 and empty["mean_cps"] is None and empty["first_start"] is None

@@ -20,6 +20,7 @@ from pathlib import Path
 
 DEFAULT_STYLE = "Default"
 TITLE_STYLE = "Title"
+TOP_STYLE = "Top"  # second language of a dual-language file, top-centre
 
 # Reading-speed default, in half-width columns per second (a wide CJK character counts as two).
 DEFAULT_CPS = 17.0
@@ -430,6 +431,39 @@ def retime_cues(
     return out
 
 
+def merge_dual(primary: Iterable[Cue], secondary: Iterable[Cue]) -> list[Cue]:
+    """One dual-language track: ``primary`` stays at the bottom, ``secondary`` goes top-centre.
+
+    Location titles come from ``primary`` only, so they aren't shown twice.
+    """
+    out = list(primary)
+    out += [replace(c, style=TOP_STYLE) for c in secondary if c.style != TITLE_STYLE]
+    return sorted(out, key=lambda c: (c.start, c.end, c.style))
+
+
+def subtitle_stats(cues: Sequence[Cue]) -> dict[str, object]:
+    """Numbers for a quick review: counts, span, on-screen time, reading speed and line width."""
+    dialogue = [c for c in cues if c.style != TITLE_STYLE]
+    speeds = sorted(
+        ((round(_reading_units(c.text) / c.duration, 1), i) for i, c in enumerate(cues, start=1) if c.style != TITLE_STYLE),
+        reverse=True,
+    )
+    widths = [text_width(line.strip()) for c in dialogue for line in c.text.splitlines() if line.strip()]
+    return {
+        "cues": len(cues),
+        "titles": len(cues) - len(dialogue),
+        "styles": sorted({c.style for c in cues}),
+        "first_start": min((c.start for c in cues), default=None),
+        "last_end": max((c.end for c in cues), default=None),
+        "on_screen_s": round(sum(c.duration for c in dialogue), 3),
+        "mean_cps": round(sum(s for s, _ in speeds) / len(speeds), 1) if speeds else None,
+        "max_cps": speeds[0][0] if speeds else None,
+        "fastest_cues": [i for _, i in speeds[:3]],
+        "widest_line": max(widths, default=0),
+        "max_lines": max((len([ln for ln in c.text.splitlines() if ln.strip()]) for c in dialogue), default=0),
+    }
+
+
 LINT_DEFAULTS: dict[str, float] = {"max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7}
 
 
@@ -522,20 +556,23 @@ def parse_srt_time(value: str) -> float:
 
 
 SRT_TITLE_TAG = "{\\an7}"  # top-left position tag understood by VLC, mpv, libass and most players
+SRT_TOP_TAG = "{\\an8}"  # top-centre: the second language of a dual-language file
+_SRT_STYLE_TAGS = {TITLE_STYLE: SRT_TITLE_TAG, TOP_STYLE: SRT_TOP_TAG}
 
 
 def to_srt(cues: Iterable[Cue]) -> str:
     """Serialize cues as SubRip, ordered by start time and numbered from 1.
 
-    SubRip has no styles, so cues in the ``Title`` style get a leading ``{\\an7}`` tag, which
-    players show top-left like the burned location title; :func:`parse_srt` reads it back.
+    SubRip has no styles, so cues in the ``Title`` style get a leading ``{\\an7}`` tag (top-left)
+    and ``Top`` cues a ``{\\an8}`` tag (top-centre), which VLC, mpv and libass honour;
+    :func:`parse_srt` reads both back.
     """
     blocks = []
     ordered = sorted(cues, key=lambda c: (c.start, c.end))
     for number, cue in enumerate(ordered, start=1):
         text = "\n".join(line for line in cue.text.splitlines() if line.strip())
-        if cue.style == "Title":
-            text = SRT_TITLE_TAG + text
+        if cue.style in _SRT_STYLE_TAGS:
+            text = _SRT_STYLE_TAGS[cue.style] + text
         blocks.append(f"{number}\n{format_srt_time(cue.start)} --> {format_srt_time(cue.end)}\n{text}\n")
     return "\n".join(blocks)
 
@@ -565,10 +602,12 @@ def parse_srt(text: str) -> list[Cue]:
             i += 1
         if not body:
             continue
-        style = "Default"
-        if body[0].startswith(SRT_TITLE_TAG):
-            body[0] = body[0][len(SRT_TITLE_TAG):].lstrip()
-            style = "Title"
+        style = DEFAULT_STYLE
+        for tag_style, tag in _SRT_STYLE_TAGS.items():
+            if body[0].startswith(tag):
+                body[0] = body[0][len(tag):].lstrip()
+                style = tag_style
+                break
         try:
             cues.append(Cue(start=start, end=end, text="\n".join(body), style=style))
         except SubtitleError as exc:
@@ -679,7 +718,14 @@ def to_ass(
             margin_v=margin_v, outline=outline, shadow=shadow, bold=True,
         ),
     ]
-    for extra in sorted({c.style for c in cue_list} - {DEFAULT_STYLE, TITLE_STYLE}):
+    if any(c.style == TOP_STYLE for c in cue_list):
+        styles.append(
+            _ass_style_line(
+                TOP_STYLE, font=font, size=round(size * 0.85), alignment=8, margin_l=margin_h,
+                margin_r=margin_h, margin_v=margin_v, outline=outline, shadow=shadow,
+            )
+        )
+    for extra in sorted({c.style for c in cue_list} - {DEFAULT_STYLE, TITLE_STYLE, TOP_STYLE}):
         styles.append(
             _ass_style_line(
                 extra, font=font, size=size, alignment=2, margin_l=margin_h, margin_r=margin_h,

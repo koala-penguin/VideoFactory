@@ -75,6 +75,16 @@ start. Pick one line near the start and one near the end. `retime` keeps every s
 points) and sets each end by the new text's reading time, never running into the next subtitle;
 location titles keep their timing.
 
+### Dual-language subtitles and a quick review
+
+```bash
+vf subtitle merge film.ko.srt film.en.srt            # -> film.ko.dual.srt: Korean bottom, English top
+vf subtitle stats film.ko.dual.srt                    # cues, time span, reading speed, widest line
+```
+
+In `.srt` the second language starts with the `{\an8}` tag (top-centre in VLC, mpv and libass); in
+`.ass` it uses a `Top` style at 85% of the dialogue size. Location titles come from the first file.
+
 ## 4. Burn into the video
 
 ```bash

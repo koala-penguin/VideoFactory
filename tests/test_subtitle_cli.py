@@ -247,3 +247,24 @@ def test_subtitle_retime_resets_ends_by_reading_speed(tmp_path: Path) -> None:
     cues = read_subtitles(tmp_path / "film.ko.retimed.srt")
     assert [c.start for c in cues] == [10.0, 100.0]
     assert cues[0].end == pytest.approx(10.0 + 11 / 17, abs=1e-3)  # 5 Hangul (2 columns each) + "." = 11 columns
+
+
+def test_subtitle_merge_and_stats(tmp_path: Path) -> None:
+    import json
+
+    ko = tmp_path / "film.ko.srt"
+    ko.write_text("1\n00:00:01,000 --> 00:00:03,000\n안녕하세요.\n", encoding="utf-8")
+    en = tmp_path / "film.en.srt"
+    en.write_text("1\n00:00:01,000 --> 00:00:03,000\nHello.\n", encoding="utf-8")
+    runner = CliRunner()
+    merged = runner.invoke(main, ["subtitle", "merge", str(ko), str(en)])
+    assert merged.exit_code == 0, merged.output
+    dual = tmp_path / "film.ko.dual.srt"
+    assert [(c.text, c.style) for c in read_subtitles(dual)] == [("안녕하세요.", "Default"), ("Hello.", "Top")]
+    clash = runner.invoke(main, ["subtitle", "merge", str(ko), str(en), "--out", str(en)])
+    assert clash.exit_code != 0 and "same file" in clash.output
+
+    text = runner.invoke(main, ["subtitle", "stats", str(dual)])
+    assert text.exit_code == 0 and "2 cues (0 titles)" in text.output
+    data = json.loads(runner.invoke(main, ["subtitle", "stats", "--json", str(dual)]).output)
+    assert data[str(dual)]["styles"] == ["Default", "Top"]

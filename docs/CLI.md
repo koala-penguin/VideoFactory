@@ -388,6 +388,27 @@ vf subtitle convert [OPTIONS] SOURCE
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
 | `--help` | Show this message and exit. |
 
+## `vf subtitle merge`
+
+Make one dual-language file: PRIMARY at the bottom, SECONDARY at the top.
+
+Location titles come from PRIMARY only. In .srt output the second language is marked with
+the {\an8} tag, which VLC, mpv and libass show top-centre.
+
+```text
+vf subtitle merge [OPTIONS] PRIMARY SECONDARY
+```
+
+| Option | Description |
+| --- | --- |
+| `PRIMARY` |  |
+| `SECONDARY` |  |
+| `--out FILE` | Output file (.srt or .ass). Defaults to PRIMARY with .dual before the suffix. |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
 ## `vf subtitle retime`
 
 Keep each subtitle's start and reset its end by reading speed, e.g. after translating.
@@ -407,6 +428,20 @@ vf subtitle retime [OPTIONS] SOURCE
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle stats`
+
+Show cue count, time span, on-screen time, reading speed and widest line for FILES.
+
+```text
+vf subtitle stats [OPTIONS] FILES...
+```
+
+| Option | Description |
+| --- | --- |
+| `FILES...` |  |
+| `--json` | Print the numbers as JSON. |
 | `--help` | Show this message and exit. |
 
 ## `vf subtitle sync`

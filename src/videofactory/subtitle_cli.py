@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 
@@ -16,12 +17,14 @@ from .subtitles import (
     Cue,
     SubtitleError,
     lint_cues,
+    merge_dual,
     parse_script,
     parse_time,
     read_subtitles,
     retime_cues,
     shift_cues,
     stretch_cues,
+    subtitle_stats,
     validate_cues,
     write_subtitles,
 )
@@ -314,6 +317,47 @@ def subtitle_retime(
     except SubtitleError as exc:
         raise click.ClickException(str(exc)) from exc
     _write(cues, out, fmt, width, height, font, max_cps=None)
+
+
+@subtitle.command("merge")
+@click.argument("primary", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("secondary", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Output file (.srt or .ass). Defaults to PRIMARY with .dual before the suffix.")
+@_with_ass_options
+def subtitle_merge(
+    primary: Path, secondary: Path, out_file: Path | None, width: int, height: int, font: str
+) -> None:
+    """Make one dual-language file: PRIMARY at the bottom, SECONDARY at the top.
+
+    Location titles come from PRIMARY only. In .srt output the second language is marked with
+    the {\\an8} tag, which VLC, mpv and libass show top-centre.
+    """
+    out, fmt = _derived_output(primary, out_file, "dual")
+    if out.resolve() == secondary.resolve():
+        raise click.BadParameter("output is the same file as an input", param_hint="--out")
+    cues = merge_dual(_read_or_fail(primary), _read_or_fail(secondary))
+    _write(cues, out, fmt, width, height, font, max_cps=None)
+
+
+@subtitle.command("stats")
+@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--json", "as_json", is_flag=True, help="Print the numbers as JSON.")
+def subtitle_stats_cmd(files: tuple[Path, ...], as_json: bool) -> None:
+    """Show cue count, time span, on-screen time, reading speed and widest line for FILES."""
+    report = {str(path): subtitle_stats(_read_or_fail(path)) for path in files}
+    if as_json:
+        click.echo(json.dumps(report, indent=2, ensure_ascii=False))
+        return
+    for path, st in report.items():
+        span = (
+            f"{st['first_start']:.3f}s to {st['last_end']:.3f}s" if st["cues"] else "empty"
+        )
+        click.echo(
+            f"{path}: {st['cues']} cues ({st['titles']} titles), {span}, {st['on_screen_s']}s on screen, "
+            f"reading speed {st['mean_cps']} avg / {st['max_cps']} max columns/s "
+            f"(fastest cues {st['fastest_cues']}), widest line {st['widest_line']} columns"
+        )
 
 
 @subtitle.command("burn")
