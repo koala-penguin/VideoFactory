@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import click
 import uvicorn
@@ -88,10 +89,15 @@ def _manifest_errors(manifest_path: Path) -> Iterator[None]:
         raise click.ClickException(f"{manifest_path}: {loc}: {first.get('msg')}") from exc
 
 
+def _plan_status(step: Any) -> str:
+    return "CACHED" if step.cached else ("PROVISIONAL" if step.provisional else "RUN")
+
+
 @main.command()
 @click.argument("manifest_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--json", "as_json", is_flag=True, help="Print the plan as JSON (for scripts and CI).")
 @click.pass_context
-def plan(ctx: click.Context, manifest_path: Path) -> None:
+def plan(ctx: click.Context, manifest_path: Path, as_json: bool) -> None:
     """Validate project.yaml, check retiring models, and print the frugal execution plan."""
     root: Path = ctx.obj["workspace"]
     out = Console()
@@ -100,6 +106,42 @@ def plan(ctx: click.Context, manifest_path: Path) -> None:
         with _manifest_errors(manifest_path):
             manifest = load_manifest(manifest_path)
             steps = orch.plan(manifest)
+
+    to_run = [s for s in steps if not s.cached]
+    summary = {
+        "steps": len(steps),
+        "to_run": len(to_run),
+        "cached": len(steps) - len(to_run),
+        "metered_to_run": sum(1 for s in to_run if s.cost_class == "metered"),
+    }
+    if as_json:
+        click.echo(
+            json.dumps(
+                {
+                    "manifest": manifest.name,
+                    "routing_mode": manifest.effective_routing_mode,
+                    "summary": summary,
+                    "steps": [
+                        {
+                            "name": s.name,
+                            "id": s.step_id,
+                            "type": s.step_type,
+                            "backend": s.backend,
+                            "model": s.model_id,
+                            "fallbacks": list(s.fallback_models),
+                            "cost_tier": s.cost_tier,
+                            "cost_class": s.cost_class,
+                            "status": _plan_status(s),
+                            "depends_on": list(s.dependencies),
+                        }
+                        for s in steps
+                    ],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return
 
     table = Table(title=f"Plan: {manifest.name} (routing_mode={manifest.effective_routing_mode})")
     table.add_column("Step")
@@ -110,10 +152,56 @@ def plan(ctx: click.Context, manifest_path: Path) -> None:
     table.add_column("Tier")
     table.add_column("Status")
     for s in steps:
-        status_label = "CACHED" if s.cached else ("PROVISIONAL" if s.provisional else "RUN")
         fb = ", ".join(s.fallback_models[:2]) + ("..." if len(s.fallback_models) > 2 else "")
-        table.add_row(s.name, s.step_id, s.backend, s.model_id, fb or "-", s.cost_tier, status_label)
+        table.add_row(s.name, s.step_id, s.backend, s.model_id, fb or "-", s.cost_tier, _plan_status(s))
     out.print(table)
+    out.print(
+        f"{summary['steps']} steps: {summary['to_run']} to run, {summary['cached']} cached, "
+        f"{summary['metered_to_run']} metered to run"
+    )
+
+
+@main.command("models")
+@click.option("--type", "task_type", default=None, help="Only models for this step type, in routing order.")
+@click.option("--mode", type=click.Choice(["cloud_first", "local_first"]), default=None,
+              help="Routing mode for --type ordering (default: the registry default).")
+@click.option("--json", "as_json", is_flag=True, help="Print as JSON.")
+def models_cmd(task_type: str | None, mode: str | None, as_json: bool) -> None:
+    """List models (built-in and from plugins), or the routing order for one step type."""
+    from .models import ModelRegistry, ModelValidationError
+    from .plugins import discover_provider_plugins, register_plugin_models
+
+    registry = ModelRegistry()
+    register_plugin_models(registry, discover_provider_plugins())
+    if task_type:
+        try:
+            registry.check_task_type(task_type)
+            specs = registry.route_chain(task_type, routing_mode=mode, allow_retiring=True)
+        except ModelValidationError as exc:
+            raise click.ClickException(str(exc)) from exc
+    else:
+        specs = sorted(registry.models.values(), key=lambda m: (m.backend, m.id))
+    rows = [
+        {
+            "id": m.id,
+            "backend": m.backend,
+            "types": list(m.task_types),
+            "cost_tier": m.cost_tier,
+            "cost_class": m.cost_class,
+            "retiring": m.retires_on,
+        }
+        for m in specs
+    ]
+    if as_json:
+        click.echo(json.dumps(rows, indent=2, ensure_ascii=False))
+        return
+    title = f"Routing order for {task_type}" if task_type else "VideoFactory models"
+    table = Table(title=title)
+    for col in ("Model", "Backend", "Types", "Cost", "Retires"):
+        table.add_column(col)
+    for r in rows:
+        table.add_row(r["id"], r["backend"], ", ".join(r["types"]), f"{r['cost_class']} ({r['cost_tier']})", r["retiring"] or "-")
+    Console().print(table)
 
 
 @main.command()

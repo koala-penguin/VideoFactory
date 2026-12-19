@@ -1,0 +1,68 @@
+# Publish VideoFactory to TestPyPI or PyPI. Runs ONLY when a maintainer starts it by hand
+# (Actions > Publish > Run workflow); nothing publishes on push, tag or pull request.
+# Uses PyPI trusted publishing (OIDC), so no API token is stored in the repository.
+# One-time setup is described in docs/RELEASING.md.
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Where to publish"
+        required: true
+        default: testpypi
+        type: choice
+        options: [testpypi, pypi]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          python -m twine check --strict dist/*
+      - name: Smoke test the wheel in a clean venv
+        env:
+          DO_NOT_TRACK: "1"
+          FASTMCP_TELEMETRY_MODE: "off"
+          FASTMCP_CHECK_FOR_UPDATES: "off"
+          GFLOW_CLI_TELEMETRY: "0"
+          GFLOW_CLI_UPDATE_CHECK: "0"
+        run: |
+          python -m venv "$RUNNER_TEMP/v"
+          "$RUNNER_TEMP/v/bin/pip" install dist/*.whl
+          "$RUNNER_TEMP/v/bin/vf" --version
+          "$RUNNER_TEMP/v/bin/vf" demo --plan-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Publish to TestPyPI
+        if: inputs.target == 'testpypi'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+      - name: Publish to PyPI
+        if: inputs.target == 'pypi'
+        uses: pypa/gh-action-pypi-publish@release/v1

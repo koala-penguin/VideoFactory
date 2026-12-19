@@ -103,6 +103,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `vf subtitle check` limits. New `lint_cues()` and `LINT_DEFAULTS` are shared with
   `vf subtitle check`. 7 tests.
 
+- **`vf plan --json` and `vf models`**: `vf plan --json` prints the plan (steps, models,
+  fallbacks, cost class, status, dependencies) plus a summary of steps to run, cached and metered;
+  the table view ends with the same summary line. `vf models` lists every model, built-in and
+  from plugins, and `vf models --type <step type> [--mode ...]` shows the routing order. 4 tests.
+- **PyPI release workflow (manual only)**: `.github/workflows/publish.yml` builds the sdist and
+  wheel, runs `twine check --strict` and a clean-venv smoke test, and publishes to TestPyPI or PyPI
+  with trusted publishing (no stored token) only when a maintainer starts it by hand; the
+  one-time setup is in `docs/RELEASING.md`. `pyproject.toml` gains project URLs, keywords and
+  classifiers. 3 tests.
+
 ### Changed & Fixed
 - **Clear manifest errors**: an unknown step type now fails with the step name and the closest known type ("Unknown step type 'video.subtitel' in step 'a'. Did you mean 'video.subtitle'?") instead of "No active model found", plugin step types count as known, and `vf plan` / `vf run` show manifest and routing mistakes as a one-line error before anything runs instead of a traceback. 4 tests.
 - **Review follow-ups from the 2026-12-19 sprint PR**: `build_orchestrator` now runs plugin discovery once and hands the filtered result to the provider factory, so a plugin dropped for clashing models can't be built for any account; the `video.subtitle` step checks `font_size` and `crf` before FFmpeg runs, so a non-integer YAML value fails as `PRE_SUBMIT` instead of a raw `ValueError`. 5 tests.

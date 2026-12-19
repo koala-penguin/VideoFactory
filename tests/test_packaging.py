@@ -83,3 +83,30 @@ def test_vf_demo_renders_the_offline_mp4(tmp_path: Path) -> None:
     finals = list((tmp_path / "outputs" / "local").glob("*_final_cut.mp4"))
     assert len(finals) == 1
     assert verify_media(finals[0])["has_audio"] is True
+
+
+def test_version_matches_package() -> None:
+    import videofactory
+
+    assert PYPROJECT["project"]["version"] == videofactory.__version__
+
+
+def test_project_urls_point_at_the_repo() -> None:
+    urls = PYPROJECT["project"]["urls"]
+    assert urls["Homepage"] == "https://github.com/koala-penguin/VideoFactory"
+    assert all(u.startswith("https://github.com/koala-penguin/VideoFactory") for u in urls.values())
+
+
+def test_publish_workflow_only_runs_by_hand_and_uses_trusted_publishing() -> None:
+    import yaml
+
+    text = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+    wf = yaml.safe_load(text)
+    triggers = wf.get("on", wf.get(True))  # PyYAML reads the bare key `on` as True
+    assert set(triggers) == {"workflow_dispatch"}
+    assert triggers["workflow_dispatch"]["inputs"]["target"]["default"] == "testpypi"
+    assert wf["permissions"] == {"contents": "read"}
+    publish = wf["jobs"]["publish"]
+    assert publish["permissions"] == {"id-token": "write"}
+    assert publish["environment"] == "${{ inputs.target }}"
+    assert "secrets." not in text and "password" not in text

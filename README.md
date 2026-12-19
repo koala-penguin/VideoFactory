@@ -147,6 +147,8 @@ Check your local environment and preview exact routing + estimated credits with 
 ```bash
 vf doctor
 vf plan examples/character_video_template.yaml
+vf plan --json examples/character_video_template.yaml   # machine-readable plan for scripts and CI
+vf models --type video.generate                         # routing order for one step type
 ```
 
 Example `vf plan` output:
@@ -258,7 +260,7 @@ Or ship it as a separate package: a `videofactory.providers` entry point plus a 
 - [x] **No-Login Offline Demo (`examples/hello_offline.yaml`)**: Shipped end-to-end FFmpeg + synthetic media run (`image.synthetic` / `video.synthetic` local steps) with zero browser logins, covered by CI
 - [x] **ComfyUI Open-Weight Workflow Pack (MiniMax-H3 & LTX-2.5)**: Shipped 5 non-API GUI workflows under [`workflows/`](workflows/) + `comfyui-videofactory-flow` custom node *(Wan 2.2 / HunyuanVideo & auto VRAM tiering still `help wanted`)*
 - [x] **Multi-Language Subtitle Engine (`vf subtitle`)**: Shipped `vf subtitle build` / `convert` / `burn` with CJK-aware `.srt`/`.ass` timing, `@title` location titles, and FFmpeg/libass hard-burn; see [docs/SUBTITLES.md](docs/SUBTITLES.md)
-- [ ] **Provider Plugin SDK `help wanted`**: Entry-point plugin discovery (`videofactory.providers`) + PyPI distribution (`pipx install videofactory`)
+- [ ] **Provider Plugin SDK `help wanted`**: Entry-point plugin discovery (`videofactory.providers`), `vf_models` routing, `vf plugins new` and [docs/PLUGINS.md](docs/PLUGINS.md) are in; PyPI distribution (`pipx install videofactory`) waits on the first release (see [docs/RELEASING.md](docs/RELEASING.md))
 
 ---
 

@@ -9,6 +9,17 @@ description = "Frugal multi-backend AI video production factory (ComfyUI + Googl
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
+keywords = ["video", "ai-video", "ffmpeg", "comfyui", "subtitles", "mcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Video",
+]
 dependencies = [
     "click>=8.2.0",
     "httpx>=0.27.0",
@@ -29,6 +40,11 @@ dev = [
 flow = [
     "gflow-cli>=0.114.0,<0.200",
 ]
+
+[project.urls]
+Homepage = "https://github.com/koala-penguin/VideoFactory"
+Changelog = "https://github.com/koala-penguin/VideoFactory/blob/main/CHANGELOG.md"
+Issues = "https://github.com/koala-penguin/VideoFactory/issues"
 
 [project.scripts]
 vf = "videofactory.cli:main"
