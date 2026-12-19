@@ -66,6 +66,7 @@ def test_example_manifest_plans_offline(tmp_path: Path) -> None:
         ({"video": "v.mp4"}, {"script": "hi", "lint": "yes"}, "params.lint must be"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_cpm": 1}}, "bad params.lint: unknown"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_cps": -1}}, "bad params.lint"),
+        ({"video": "v.mp4"}, {"script": "hi", "lint": {"max_width": float("inf")}}, "bad params.lint"),
         ({"video": "v.mp4"}, {"script": "hi", "lint": {"min_duration": 5}}, "fail the lint check: Cue 1 is shown"),
         ({"video": "v.mp4"}, {"script": "hi", "max_duration": 0.5, "min_duration": 0.3, "lint": True},
          "fail the lint check"),

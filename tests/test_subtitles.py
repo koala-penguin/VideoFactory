@@ -386,3 +386,12 @@ def test_lint_cues_uses_check_defaults_and_can_turn_limits_off() -> None:
         lint_cues(flash, max_wdith=40)
     with pytest.raises(SubtitleError, match="max_lines"):
         lint_cues(flash, max_lines=True)
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+def test_lint_cues_rejects_non_finite_limits(bad: float) -> None:
+    from videofactory.subtitles import lint_cues
+
+    for key in ("max_cps", "max_width", "max_lines", "min_duration"):
+        with pytest.raises(SubtitleError, match="finite number"):
+            lint_cues([Cue(0.0, 2.0, "ok")], **{key: bad})

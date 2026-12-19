@@ -201,3 +201,11 @@ def test_convert_lint_refuses_to_write_failing_subtitles(tmp_path: Path) -> None
     assert not (tmp_path / "in.ass").exists()
     ok = CliRunner().invoke(main, ["subtitle", "convert", str(src)])
     assert ok.exit_code == 0 and (tmp_path / "in.ass").exists()
+
+
+@pytest.mark.parametrize("value", ["inf", "nan"])
+def test_subtitle_check_rejects_non_finite_limits(tmp_path: Path, value: str) -> None:
+    src = tmp_path / "a.srt"
+    src.write_text("1\n00:00:01,000 --> 00:00:03,000\nhello\n", encoding="utf-8")
+    result = CliRunner().invoke(main, ["subtitle", "check", str(src), "--max-cps", value])
+    assert result.exit_code == 1 and "finite number" in result.output and "Traceback" not in result.output

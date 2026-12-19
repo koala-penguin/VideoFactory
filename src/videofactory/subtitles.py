@@ -341,8 +341,10 @@ def lint_cues(cues: Sequence[Cue], **limits: float | None) -> list[str]:
         raise SubtitleError(f"unknown lint limit(s): {', '.join(sorted(unknown))}")
     merged = {**LINT_DEFAULTS, **limits}
     for key, val in merged.items():
-        if val is not None and (isinstance(val, bool) or not isinstance(val, (int, float)) or val < 0):
-            raise SubtitleError(f"lint limit {key} must be a number of 0 or more")
+        if val is not None and (
+            isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val) or val < 0
+        ):
+            raise SubtitleError(f"lint limit {key} must be a finite number of 0 or more")
     return validate_cues(
         cues,
         max_cps=merged["max_cps"] or None,

@@ -220,9 +220,12 @@ def subtitle_check(
             click.echo(f"{path}: error: {exc}", err=True)
             failed += 1
             continue
-        problems = lint_cues(
-            cues, max_cps=max_cps, max_width=max_width, max_lines=max_lines, min_duration=min_duration
-        )
+        try:
+            problems = lint_cues(
+                cues, max_cps=max_cps, max_width=max_width, max_lines=max_lines, min_duration=min_duration
+            )
+        except SubtitleError as exc:
+            raise click.ClickException(str(exc)) from exc
         if not cues:
             problems.append("no cues")
         for problem in problems:
