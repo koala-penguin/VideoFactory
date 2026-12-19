@@ -512,6 +512,8 @@ vf subtitle preview [OPTIONS] VIDEO SUBS
 
 Keep each subtitle's start and reset its end by reading speed, e.g. after translating.
 
+SOURCE may be a folder (with --out-dir).
+
 ```text
 vf subtitle retime [OPTIONS] SOURCE
 ```
@@ -520,6 +522,7 @@ vf subtitle retime [OPTIONS] SOURCE
 | --- | --- |
 | `SOURCE` |  |
 | `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SOURCE with .retimed before the suffix. |
+| `--out-dir DIRECTORY` | For a folder SOURCE: write every subtitle file here, keeping names and subfolders. |
 | `--cps FLOAT RANGE` | Reading speed in columns/second (a wide CJK character counts as 2).  [default: 17.0; x>0] |
 | `--min-duration FLOAT RANGE` | [default: 1.0; x>0] |
 | `--max-duration FLOAT RANGE` | [default: 7.0; x>0] |
@@ -571,6 +574,9 @@ vf subtitle stats [OPTIONS] FILES...
 
 Fix subtitles that are early, late or drifting against the video.
 
+SOURCE may be a folder (with --out-dir), e.g. every language of one film that is late by the
+same amount.
+
 ```text
 vf subtitle sync [OPTIONS] SOURCE
 ```
@@ -580,6 +586,7 @@ vf subtitle sync [OPTIONS] SOURCE
 | `SOURCE` |  |
 | `--at NOW=SHOULD` | A sync point: a subtitle that starts at NOW should start at SHOULD (e.g. 1:02.5=1:03.1). One point shifts everything; two (near the start and near the end) also fix drift.  [required] |
 | `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SOURCE with .synced before the suffix. |
+| `--out-dir DIRECTORY` | For a folder SOURCE: write every subtitle file here, keeping names and subfolders. |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |

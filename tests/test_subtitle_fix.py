@@ -316,3 +316,31 @@ def test_fix_a_folder_in_place_or_into_another_folder(tmp_path: Path) -> None:
     ):
         bad = runner.invoke(main, ["subtitle", "fix", *args])
         assert bad.exit_code != 0 and message in bad.output, bad.output
+
+
+def test_sync_and_retime_a_folder_into_out_dir(tmp_path: Path) -> None:
+    films = tmp_path / "film"
+    films.mkdir()
+    (films / "film.ko.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\n안녕하세요.\n", encoding="utf-8")
+    (films / "film.en.vtt").write_text("WEBVTT\n\n00:01.000 --> 00:02.000\nHello.\n", encoding="utf-8")
+    write_subtitles([Cue(1, 2, "Salut.")], films / "film.fr.ass")
+    (films / "film.fr.ass").rename(films / "film.fr.ssa")
+    runner = CliRunner()
+
+    result = runner.invoke(main, ["subtitle", "sync", str(films), "--at", "1=2.5", "--out-dir", str(tmp_path / "synced")])
+    assert result.exit_code == 0, result.output
+    for name in ("film.ko.srt", "film.en.vtt", "film.fr.ass"):  # .ssa comes back as .ass
+        assert read_subtitles(tmp_path / "synced" / name)[0].start == 2.5, name
+
+    result = runner.invoke(main, ["subtitle", "retime", str(films), "--out-dir", str(tmp_path / "retimed")])
+    assert result.exit_code == 0, result.output
+    assert read_subtitles(tmp_path / "retimed" / "film.ko.srt")[0].start == 1.0
+
+    for cmd, args, message in (
+        ("sync", [str(films), "--at", "1=2"], "a folder needs --out-dir"),
+        ("sync", [str(films), "--at", "1=2", "--out-dir", str(films)], "another folder than SOURCE"),
+        ("retime", [str(films), "--out", str(tmp_path / "x.srt")], "use --out-dir for a folder"),
+        ("retime", [str(films / "film.ko.srt"), "--out-dir", str(tmp_path / "o")], "--out-dir is for a folder"),
+    ):
+        bad = runner.invoke(main, ["subtitle", cmd, *args])
+        assert bad.exit_code != 0 and message in bad.output, bad.output

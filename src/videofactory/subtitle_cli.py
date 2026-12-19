@@ -426,6 +426,34 @@ def _derived_output(source: Path, out_file: Path | None, tag: str) -> tuple[Path
     return out, fmt
 
 
+def _as_writable(path: Path) -> Path:
+    """Legacy .ssa files are written back as .ass (VideoFactory writes .srt, .ass and .vtt)."""
+    return path.with_suffix(".ass") if path.suffix.lower() == ".ssa" else path
+
+
+def _folder_or_file_outputs(
+    source: Path, out_file: Path | None, out_dir: Path | None, tag: str
+) -> list[tuple[Path, Path, str]]:
+    """(input, output, format) for a file (``--out`` or SOURCE.tag.ext) or a folder (``--out-dir``)."""
+    if source.is_dir():
+        if out_file is not None:
+            raise click.BadParameter("use --out-dir for a folder", param_hint="--out")
+        if out_dir is None:
+            raise click.BadParameter("a folder needs --out-dir, e.g. --out-dir synced", param_hint="--out-dir")
+        if out_dir.resolve() == source.resolve():
+            raise click.BadParameter("--out-dir must be another folder than SOURCE", param_hint="--out-dir")
+        pairs = []
+        for path in _expand_folders((source,)):
+            target = _as_writable(out_dir / path.relative_to(source))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            pairs.append((path, target, target.suffix.lower()[1:]))
+        return pairs
+    if out_dir is not None:
+        raise click.BadParameter("--out-dir is for a folder SOURCE; use --out", param_hint="--out-dir")
+    out, fmt = _derived_output(source, out_file, tag)
+    return [(source, out, fmt)]
+
+
 def _read_or_fail(source: Path) -> list[Cue]:
     try:
         return read_subtitles(source)
@@ -472,7 +500,7 @@ def subtitle_fix_cmd(
             if in_place and path.suffix.lower() not in (".srt", ".vtt"):
                 click.echo(f"{path}: skipped; only .srt and .vtt files are fixed in place")
                 continue
-            target = path if out_dir is None else out_dir / path.relative_to(source)
+            target = path if out_dir is None else _as_writable(out_dir / path.relative_to(source))
             target.parent.mkdir(parents=True, exist_ok=True)
             _fix_file(path, target, in_place, limits, ass, label=f"{path}: ")
         return
@@ -526,15 +554,24 @@ def _fix_file(
 
 
 @subtitle.command("sync")
-@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("source", type=click.Path(exists=True, path_type=Path))
 @click.option("--at", "points", multiple=True, required=True, metavar="NOW=SHOULD",
               help="A sync point: a subtitle that starts at NOW should start at SHOULD (e.g. 1:02.5=1:03.1). "
                    "One point shifts everything; two (near the start and near the end) also fix drift.")
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
               help="Output file (.srt, .ass or .vtt). Defaults to SOURCE with .synced before the suffix.")
+@click.option("--out-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="For a folder SOURCE: write every subtitle file here, keeping names and subfolders.")
 @_with_ass_options
-def subtitle_sync(source: Path, points: tuple[str, ...], out_file: Path | None, width: int, height: int, font: str) -> None:
-    """Fix subtitles that are early, late or drifting against the video."""
+def subtitle_sync(
+    source: Path, points: tuple[str, ...], out_file: Path | None, out_dir: Path | None,
+    width: int, height: int, font: str,
+) -> None:
+    """Fix subtitles that are early, late or drifting against the video.
+
+    SOURCE may be a folder (with --out-dir), e.g. every language of one film that is late by the
+    same amount.
+    """
     if len(points) > 2:
         raise click.BadParameter("give one or two sync points", param_hint="--at")
     pairs = []
@@ -546,22 +583,24 @@ def subtitle_sync(source: Path, points: tuple[str, ...], out_file: Path | None, 
             pairs.append((parse_time(now), parse_time(should)))
         except SubtitleError as exc:
             raise click.BadParameter(str(exc), param_hint="--at") from exc
-    out, fmt = _derived_output(source, out_file, "synced")
-    cues = _read_or_fail(source)
-    try:
-        if len(pairs) == 1:
-            cues = shift_cues(cues, pairs[0][1] - pairs[0][0])
-        else:
-            cues = stretch_cues(cues, pairs[0], pairs[1])
-    except SubtitleError as exc:
-        raise click.ClickException(str(exc)) from exc
-    _write(cues, out, fmt, width, height, font, max_cps=None)
+    for path, out, fmt in _folder_or_file_outputs(source, out_file, out_dir, "synced"):
+        cues = _read_or_fail(path)
+        try:
+            if len(pairs) == 1:
+                cues = shift_cues(cues, pairs[0][1] - pairs[0][0])
+            else:
+                cues = stretch_cues(cues, pairs[0], pairs[1])
+        except SubtitleError as exc:
+            raise click.ClickException(f"{path}: {exc}") from exc
+        _write(cues, out, fmt, width, height, font, max_cps=None)
 
 
 @subtitle.command("retime")
-@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("source", type=click.Path(exists=True, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
               help="Output file (.srt, .ass or .vtt). Defaults to SOURCE with .retimed before the suffix.")
+@click.option("--out-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
+              help="For a folder SOURCE: write every subtitle file here, keeping names and subfolders.")
 @click.option("--cps", default=DEFAULT_CPS, show_default=True, type=click.FloatRange(min=0, min_open=True),
               help="Reading speed in columns/second (a wide CJK character counts as 2).")
 @click.option("--min-duration", default=1.0, show_default=True, type=click.FloatRange(min=0, min_open=True))
@@ -569,17 +608,20 @@ def subtitle_sync(source: Path, points: tuple[str, ...], out_file: Path | None, 
 @click.option("--gap", default=0.12, show_default=True, type=click.FloatRange(min=0))
 @_with_ass_options
 def subtitle_retime(
-    source: Path, out_file: Path | None, cps: float, min_duration: float, max_duration: float, gap: float,
-    width: int, height: int, font: str,
+    source: Path, out_file: Path | None, out_dir: Path | None, cps: float, min_duration: float,
+    max_duration: float, gap: float, width: int, height: int, font: str,
 ) -> None:
-    """Keep each subtitle's start and reset its end by reading speed, e.g. after translating."""
-    out, fmt = _derived_output(source, out_file, "retimed")
-    cues = _read_or_fail(source)
-    try:
-        cues = retime_cues(cues, cps=cps, min_duration=min_duration, max_duration=max_duration, gap=gap)
-    except SubtitleError as exc:
-        raise click.ClickException(str(exc)) from exc
-    _write(cues, out, fmt, width, height, font, max_cps=None)
+    """Keep each subtitle's start and reset its end by reading speed, e.g. after translating.
+
+    SOURCE may be a folder (with --out-dir).
+    """
+    for path, out, fmt in _folder_or_file_outputs(source, out_file, out_dir, "retimed"):
+        cues = _read_or_fail(path)
+        try:
+            cues = retime_cues(cues, cps=cps, min_duration=min_duration, max_duration=max_duration, gap=gap)
+        except SubtitleError as exc:
+            raise click.ClickException(f"{path}: {exc}") from exc
+        _write(cues, out, fmt, width, height, font, max_cps=None)
 
 
 @subtitle.command("merge")

@@ -139,6 +139,7 @@ jobs:
 vf subtitle sync film.ko.srt --at 10=11.5                     # everything 1.5 s later -> film.ko.synced.srt
 vf subtitle sync film.ko.srt --at 0:10=0:10.4 --at 1:40=1:44.5  # also fixes drift (e.g. 25 vs 23.976 fps)
 vf subtitle retime film.ko.srt --cps 15                       # keep starts, reset ends by reading speed
+vf subtitle sync subs --at 10=11.5 --out-dir synced         # every language in a folder, same fix
 ```
 
 `sync` takes one or two `NOW=SHOULD` points: where a subtitle starts now and where it should
