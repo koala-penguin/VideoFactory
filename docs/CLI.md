@@ -329,6 +329,7 @@ vf subtitle build [OPTIONS] SCRIPT
 | `--max-width INTEGER RANGE` | Columns per line.  [default: 42; x>=2] |
 | `--max-lines INTEGER RANGE` | Lines per cue.  [default: 2; x>=1] |
 | `--lint` | Run the `vf subtitle check` limits on the result and write nothing if any fail. |
+| `--column TEXT` | For a .csv/.tsv sheet: the column that holds the subtitle text, e.g. translation.  [default: text] |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
@@ -355,7 +356,10 @@ vf subtitle burn [OPTIONS] VIDEO SUBS
 
 ## `vf subtitle check`
 
-Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
+Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
+
+FILES may be .srt, .ass, .vtt or a .csv/.tsv dialogue sheet (timed at the default reading
+speed, as `vf subtitle build` would).
 
 Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
 that start or end after the video's end are flagged too.
@@ -495,7 +499,8 @@ Export SOURCE (.srt/.ass/.vtt) as a dialogue sheet for translators or a spreadsh
 
 Columns: start, hold, kind, text. Edit or translate the text column, then turn it back into
 subtitles with `vf subtitle build SHEET`; times and location titles are kept, and line breaks
-are re-wrapped.
+are re-wrapped. With --translate (or --with FILE to review two languages side by side) the
+sheet gets a 'translation' column; build it with `vf subtitle build SHEET --column translation`.
 
 ```text
 vf subtitle sheet [OPTIONS] SOURCE
@@ -505,6 +510,8 @@ vf subtitle sheet [OPTIONS] SOURCE
 | --- | --- |
 | `SOURCE` |  |
 | `--out FILE` | Output .csv or .tsv (default: SOURCE's name with .csv). |
+| `--translate` | Add an empty 'translation' column for a translator to fill in. |
+| `--with FILE` | Fill a 'translation' column from this file (the cue that overlaps each row longest). |
 | `--help` | Show this message and exit. |
 
 ## `vf subtitle stats`

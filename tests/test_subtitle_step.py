@@ -308,3 +308,42 @@ def test_dual_language_lint_names_the_language(tmp_path: Path, params: dict, exp
         Orchestrator._run_subtitle_step(step, tmp_path)
     # Numbered within each language (not the merged track), and the 3 s top line passes.
     assert str(info.value).endswith(f"fail the lint check: {expected}")
+
+
+@needs_ffmpeg
+def test_one_sheet_feeds_both_soft_tracks(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import subtitle_tracks
+
+    sheet = tmp_path / "pair.csv"
+    sheet.write_text("start,hold,kind,text,translation\n0,2,title,서울,Seoul\n0.5,1.5,line,안녕하세요.,Hello.\n", encoding="utf-8")
+    manifest_path = tmp_path / "m.yaml"
+    manifest_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "sheet_pair",
+                "steps": [
+                    {"name": "clip", "type": "video.synthetic", "backend": "local",
+                     "params": {"duration": 3, "width": 320, "height": 180}},
+                    {"name": "subs", "type": "video.subtitle", "backend": "local",
+                     "inputs": {"video": "step:clip", "subtitles": str(sheet), "subtitles_top": str(sheet)},
+                     "params": {"mode": "soft", "lang": "ko", "lang_top": "en", "sheet_column_top": "translation"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with StateStore(tmp_path / "state.sqlite") as db:
+        outputs = _orch(tmp_path, db).run(load_manifest(manifest_path))
+    video, sidecar = outputs["subs"]
+    assert [t["language"] for t in subtitle_tracks(video)] == ["kor", "eng"]
+    assert {(c.text, c.style) for c in read_subtitles(sidecar)} == {
+        ("서울", "Title"), ("안녕하세요.", "Default"), ("Hello.", "Top"),
+    }
+
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4", "subtitles": str(sheet)},
+        params={"sheet_column": 3},
+    )
+    with pytest.raises(ProviderError, match="params.sheet_column must be a column name"):
+        Orchestrator._run_subtitle_step(step, tmp_path)

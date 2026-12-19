@@ -203,3 +203,13 @@ def test_check_flags_cues_past_the_end_of_the_video(tmp_path: Path) -> None:
     assert "Cue 2 ends at 3.000s, after the video ends" in result.output
     assert "Cue 3 starts at 5.000s, after the video ends" in result.output
     assert "Cue 1" not in result.output
+
+
+def test_mux_keeps_sheet_titles_as_ass_in_mkv(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import mux_subtitles, subtitle_tracks
+
+    clip = _make_clip(tmp_path / "clip.mp4")
+    sheet = tmp_path / "film.csv"
+    sheet.write_text("text,start,hold,kind\nSeoul,0,1,title\nHello,0.5,1,\n", encoding="utf-8")
+    out = mux_subtitles(clip, [(sheet, "en")], tmp_path / "out.mkv")
+    assert [t["codec"] for t in subtitle_tracks(out)] == ["ass"]

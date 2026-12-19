@@ -50,6 +50,17 @@ To go the other way, `vf subtitle sheet film.ko.srt` writes `film.ko.csv` (colum
 spreadsheet would treat as a formula (starting with `=`, `+`, `-` or `@`) gets a leading `'`,
 which `build` removes. Export a dual-language file one language at a time.
 
+For translation, `vf subtitle sheet film.ko.srt --translate` adds an empty `translation` column;
+the translator fills it in and `vf subtitle build film.ko.csv --column translation --lang en`
+makes the English file with the same timing (an empty cell is reported by row). To review two
+languages side by side, `vf subtitle sheet film.ko.srt --with film.en.srt` fills the column from
+the English file. In a manifest, one sheet can feed both languages:
+`inputs: {subtitles: pair.csv, subtitles_top: pair.csv}` with `params: {sheet_column_top: translation}`.
+
+Every other `vf subtitle` command (`check`, `stats`, `convert`, `merge`, `burn`, `mux`, ...) also
+reads a sheet, timed at the default reading speed, so `vf subtitle check film.csv` lints a sheet
+before you build it.
+
 ## 2. Build subtitles
 
 ```bash

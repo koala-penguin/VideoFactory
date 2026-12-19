@@ -117,6 +117,8 @@ def subtitle() -> None:
 @click.option("--max-lines", default=DEFAULT_MAX_LINES, show_default=True, type=click.IntRange(min=1), help="Lines per cue.")
 @click.option("--lint", is_flag=True,
               help="Run the `vf subtitle check` limits on the result and write nothing if any fail.")
+@click.option("--column", default="text", show_default=True,
+              help="For a .csv/.tsv sheet: the column that holds the subtitle text, e.g. translation.")
 @_with_ass_options
 def subtitle_build(
     script: Path,
@@ -132,6 +134,7 @@ def subtitle_build(
     max_width: int,
     max_lines: int,
     lint: bool,
+    column: str,
     width: int,
     height: int,
     font: str,
@@ -162,7 +165,9 @@ def subtitle_build(
     }
     delimiter = SHEET_SUFFIXES.get(script.suffix.lower())
     try:
-        cues = parse_script(text, **options) if delimiter is None else parse_sheet(text, delimiter, **options)
+        if delimiter is None and column != "text":
+            raise click.BadParameter("only a .csv or .tsv sheet has columns", param_hint="--column")
+        cues = parse_script(text, **options) if delimiter is None else parse_sheet(text, delimiter, column, **options)
     except SubtitleError as exc:
         raise click.ClickException(f"{script}: {exc}") from exc
     if not cues:
@@ -237,7 +242,10 @@ def subtitle_check(
     files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float,
     video: Path | None,
 ) -> None:
-    """Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
+    """Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
+
+    FILES may be .srt, .ass, .vtt or a .csv/.tsv dialogue sheet (timed at the default reading
+    speed, as `vf subtitle build` would).
 
     Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
     that start or end after the video's end are flagged too.
@@ -379,12 +387,16 @@ def subtitle_merge(
 @click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
               help="Output .csv or .tsv (default: SOURCE's name with .csv).")
-def subtitle_sheet_cmd(source: Path, out_file: Path | None) -> None:
+@click.option("--translate", is_flag=True, help="Add an empty 'translation' column for a translator to fill in.")
+@click.option("--with", "other", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
+              help="Fill a 'translation' column from this file (the cue that overlaps each row longest).")
+def subtitle_sheet_cmd(source: Path, out_file: Path | None, translate: bool, other: Path | None) -> None:
     """Export SOURCE (.srt/.ass/.vtt) as a dialogue sheet for translators or a spreadsheet.
 
     Columns: start, hold, kind, text. Edit or translate the text column, then turn it back into
     subtitles with `vf subtitle build SHEET`; times and location titles are kept, and line breaks
-    are re-wrapped.
+    are re-wrapped. With --translate (or --with FILE to review two languages side by side) the
+    sheet gets a 'translation' column; build it with `vf subtitle build SHEET --column translation`.
     """
     out = out_file or source.with_suffix(".csv")
     delimiter = SHEET_SUFFIXES.get(out.suffix.lower())
@@ -393,7 +405,10 @@ def subtitle_sheet_cmd(source: Path, out_file: Path | None) -> None:
     if out.resolve() == source.resolve():
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     try:
-        text = cues_to_sheet(_read_or_fail(source), delimiter)
+        text = cues_to_sheet(
+            _read_or_fail(source), delimiter, translate=translate,
+            translation=_read_or_fail(other) if other is not None else None,
+        )
     except SubtitleError as exc:
         raise click.ClickException(f"{source}: {exc}") from exc
     out.write_text(text, encoding="utf-8-sig" if delimiter == "," else "utf-8", newline="")

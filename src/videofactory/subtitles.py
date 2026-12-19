@@ -360,7 +360,7 @@ _SHEET_KINDS = ("line", "title")
 _LINE_REF = re.compile(r"^Line (\d+)")
 
 
-def sheet_to_script(text: str, delimiter: str = ",") -> tuple[str, dict[int, int]]:
+def sheet_to_script(text: str, delimiter: str = ",", column: str = "text") -> tuple[str, dict[int, int]]:
     """Turn a dialogue sheet (CSV/TSV with a header row) into script text for :func:`parse_script`.
 
     Columns, matched case-insensitively: ``text`` (required), ``start`` (jump to that time, like
@@ -368,15 +368,23 @@ def sheet_to_script(text: str, delimiter: str = ",") -> tuple[str, dict[int, int
     (``line`` or ``title``). Other columns, such as ``speaker`` or ``notes``, are ignored, so a
     writer's sheet works as is. Blank rows are skipped. Returns the script and a map from script
     line number to sheet row number (the header is row 1), for error messages.
+
+    ``column`` picks another column for the subtitle text, e.g. ``translation`` in a sheet from
+    ``vf subtitle sheet --translate``; ``start``, ``hold`` and ``kind`` still apply.
     """
+    column = column.strip().lower()
+    if not column or column in ("start", "hold", "kind"):
+        raise SubtitleError(f"the text column can't be {column!r}")
     rows = csv.reader(io.StringIO(text.lstrip("\ufeff"), newline=""), delimiter=delimiter)
     header = next(rows, None)
     if header is None:
-        raise SubtitleError("the sheet is empty; it needs a header row with a 'text' column")
+        raise SubtitleError(f"the sheet is empty; it needs a header row with a {column!r} column")
     names = [h.strip().lower() for h in header]
-    if "text" not in names:
-        raise SubtitleError(f"the sheet needs a 'text' column (found: {', '.join(h for h in names if h) or 'none'})")
-    col = {name: names.index(name) for name in ("text", "start", "hold", "kind") if name in names}
+    if column not in names:
+        found = ", ".join(h for h in names if h) or "none"
+        raise SubtitleError(f"the sheet needs a {column!r} column (found: {found})")
+    col = {name: names.index(name) for name in ("start", "hold", "kind") if name in names}
+    col["text"] = names.index(column)
 
     lines: list[str] = []
     row_of: dict[int, int] = {}
@@ -393,7 +401,7 @@ def sheet_to_script(text: str, delimiter: str = ",") -> tuple[str, dict[int, int
         if not any(cell.strip() for cell in row):
             continue
         if not body:
-            raise SubtitleError(f"Row {row_no}: the text cell is empty")
+            raise SubtitleError(f"Row {row_no}: the {column} cell is empty")
         kind = (cells.get("kind") or "line").lower()
         if kind not in _SHEET_KINDS:
             raise SubtitleError(f"Row {row_no}: kind must be 'line' or 'title', not {cells['kind']!r}")
@@ -424,32 +432,63 @@ def _sheet_seconds(value: float) -> str:
     return text or "0"
 
 
-def cues_to_sheet(cues: Iterable[Cue], delimiter: str = ",") -> str:
+def _best_match(cue: Cue, others: Sequence[Cue]) -> str:
+    """Text of the cue in ``others`` (same kind: title or not) that overlaps ``cue`` the longest."""
+    best, best_overlap = "", 0.0
+    is_title = cue.style == TITLE_STYLE
+    for other in others:
+        if (other.style == TITLE_STYLE) != is_title:
+            continue
+        overlap = min(cue.end, other.end) - max(cue.start, other.start)
+        if overlap > best_overlap:
+            best, best_overlap = other.text, overlap
+    return best
+
+
+def _sheet_text(text: str) -> str:
+    text = " ".join(text.split())
+    return "'" + text if text.startswith(_FORMULA_START) else text
+
+
+def cues_to_sheet(
+    cues: Iterable[Cue],
+    delimiter: str = ",",
+    *,
+    translate: bool = False,
+    translation: Iterable[Cue] | None = None,
+) -> str:
     """A dialogue sheet (``start``, ``hold``, ``kind``, ``text``) that :func:`parse_sheet` reads back.
 
     Every row keeps its exact start and on-screen time; line breaks inside a cue become spaces
     (the builder re-wraps them). A text that a spreadsheet would run as a formula (starting with
     ``=``, ``+``, ``-`` or ``@``) is written with a leading ``'``, which :func:`sheet_to_script`
     removes. Second-language (top) cues can't be expressed in a sheet; export each language alone.
+
+    ``translate`` adds an empty ``translation`` column for a translator to fill in; giving
+    ``translation`` cues fills it with the text of the cue that overlaps each row the longest, so
+    two languages can be reviewed side by side. Build the translated subtitles with
+    ``parse_sheet(..., column="translation")``.
     """
     rows = sorted(cues, key=lambda c: (c.start, c.style != TITLE_STYLE, c.end))
     if any(c.style == TOP_STYLE for c in rows):
         raise SubtitleError("the file has second-language (top) cues; export each language on its own")
     buf = io.StringIO()
     writer = csv.writer(buf, delimiter=delimiter, lineterminator="\n")
-    writer.writerow(["start", "hold", "kind", "text"])
+    others = [c for c in translation or () if c.style != TOP_STYLE]
+    extra = translate or translation is not None
+    writer.writerow(["start", "hold", "kind", "text", *(["translation"] if extra else [])])
     for cue in rows:
-        text = " ".join(cue.text.split())
-        if text.startswith(_FORMULA_START):
-            text = "'" + text
         kind = "title" if cue.style == TITLE_STYLE else "line"
-        writer.writerow([_sheet_seconds(cue.start), _sheet_seconds(cue.duration), kind, text])
+        row = [_sheet_seconds(cue.start), _sheet_seconds(cue.duration), kind, _sheet_text(cue.text)]
+        if extra:
+            row.append(_sheet_text(_best_match(cue, others)) if others else "")
+        writer.writerow(row)
     return buf.getvalue()
 
 
-def parse_sheet(text: str, delimiter: str = ",", **options: Any) -> list[Cue]:
+def parse_sheet(text: str, delimiter: str = ",", column: str = "text", **options: Any) -> list[Cue]:
     """Timed cues from a dialogue sheet (see :func:`sheet_to_script`); errors name the sheet row."""
-    script, row_of = sheet_to_script(text, delimiter)
+    script, row_of = sheet_to_script(text, delimiter, column)
     try:
         return parse_script(script, **options)
     except SubtitleError as exc:
@@ -985,17 +1024,25 @@ def parse_vtt(text: str) -> list[Cue]:
 
 
 def read_subtitles(path: Path) -> list[Cue]:
-    """Read a ``.srt``, ``.ass``/``.ssa`` or ``.vtt`` file (UTF-8, BOM allowed)."""
+    """Read a ``.srt``, ``.ass``/``.ssa`` or ``.vtt`` file (UTF-8, BOM allowed).
+
+    A ``.csv``/``.tsv`` dialogue sheet is read too, timed with the default reading speed
+    (see :func:`parse_sheet`).
+    """
     p = Path(path)
     data = p.read_text(encoding="utf-8-sig")
     ext = p.suffix.lower()
+    if ext in SHEET_SUFFIXES:
+        return parse_sheet(data, SHEET_SUFFIXES[ext])
     if ext == ".srt":
         return parse_srt(data)
     if ext in (".ass", ".ssa"):
         return parse_ass(data)
     if ext == ".vtt":
         return parse_vtt(data)
-    raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt, .ass or .vtt)")
+    raise SubtitleError(
+        f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt, .ass, .vtt or a .csv/.tsv sheet)"
+    )
 
 
 def write_subtitles(cues: Iterable[Cue], path: Path, **ass_options: object) -> Path:

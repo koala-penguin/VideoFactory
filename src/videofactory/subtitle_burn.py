@@ -262,7 +262,8 @@ def mux_subtitles(
             if not cues:
                 raise BurnError(f"No subtitle cues in {sub}")
             # Re-write through our own writer: clean UTF-8, and ASS only where the container keeps it.
-            fmt = ".ass" if ext == ".mkv" and sub.suffix.lower() in (".ass", ".ssa") else ".srt"
+            styled = sub.suffix.lower() in (".ass", ".ssa", ".csv", ".tsv")  # a sheet can hold titles
+            fmt = ".ass" if ext == ".mkv" and styled else ".srt"
             norm = work / f"track{i}{fmt}"
             write_subtitles(cues, norm)
             inputs += ["-i", str(norm)]

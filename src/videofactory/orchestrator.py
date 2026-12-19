@@ -889,13 +889,13 @@ class Orchestrator:
         """Burn subtitles into ``inputs.video``; returns the MP4 and a sidecar SRT of the cues.
 
         Subtitles come from ``inputs.subtitles`` (an .srt/.ass/.vtt file, a .csv/.tsv dialogue sheet
-        or a ``step:`` output) or from an inline ``params.script`` written like a ``vf subtitle build`` script (one line per
-        subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. An optional second
-        language (``inputs.subtitles_top`` or ``params.script_top``) is shown top-centre.
-        ``params.mode: soft`` adds selectable MKV tracks (``params.lang``/``lang_top``) instead of
-        burning. ``params.lint``
-        (``true`` or a mapping of ``vf subtitle check`` limits) stops the step before FFmpeg when
-        the cues overlap or break a limit.
+        whose text column ``params.sheet_column`` / ``sheet_column_top`` can pick, or a ``step:``
+        output) or from an inline ``params.script`` written like a ``vf subtitle build`` script
+        (one line per subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. An
+        optional second language (``inputs.subtitles_top`` or ``params.script_top``) is shown
+        top-centre. ``params.mode: soft`` adds selectable MKV tracks (``params.lang``/``lang_top``)
+        instead of burning. ``params.lint`` (``true`` or a mapping of ``vf subtitle check`` limits)
+        stops the step before FFmpeg when the cues overlap or break a limit.
         """
         from .subtitle_burn import BurnError, burn_subtitles, iso639_2, mux_subtitles
         from .subtitles import (
@@ -942,9 +942,14 @@ class Orchestrator:
                 suffix = Path(subs_in).suffix.lower() if isinstance(subs_in, str) else ""
                 if suffix in SHEET_SUFFIXES:
                     timing = {k: p[k] for k in timing_keys if k in p}
+                    column_key = "sheet_column" if subs_key == "subtitles" else "sheet_column_top"
+                    column = p.get(column_key, "text")
+                    if not isinstance(column, str):
+                        raise _bad(f"params.{column_key} must be a column name, e.g. translation")
                     return parse_sheet(
                         Path(subs_in).read_text(encoding="utf-8-sig"),
                         SHEET_SUFFIXES[suffix],
+                        column,
                         start=float(p.get("start", 0.0)),
                         title_duration=float(p.get("title_duration", 3.0)),
                         **timing,

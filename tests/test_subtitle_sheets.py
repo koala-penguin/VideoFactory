@@ -133,3 +133,66 @@ def test_cli_sheet_exports_and_builds_back(tmp_path: Path) -> None:
 
     bad = runner.invoke(main, ["subtitle", "sheet", str(srt), "--out", str(tmp_path / "x.xlsx")])
     assert bad.exit_code != 0 and "must end in .csv or .tsv" in bad.output
+
+
+def test_translation_column_round_trip_and_side_by_side() -> None:
+    from videofactory.subtitles import Cue, cues_to_sheet
+
+    ko = parse_script("@title(4) 서울\n안녕하세요.\n@at 3\n반가워요.")
+    blank = cues_to_sheet(ko, translate=True)
+    assert blank.splitlines()[0] == "start,hold,kind,text,translation"
+    assert all(line.endswith(",") for line in blank.splitlines()[1:])
+    with pytest.raises(SubtitleError, match="Row 2: the translation cell is empty"):
+        parse_sheet(blank, column="translation")
+
+    en = [Cue(0, 4, "Seoul", style="Title"), Cue(0.1, 1.2, "Hello."), Cue(2.9, 4.5, "-Nice to meet you.")]
+    sheet = cues_to_sheet(ko, translation=en)
+    assert sheet.splitlines()[1:] == [
+        "0,4,title,서울,Seoul",
+        "0,1,line,안녕하세요.,Hello.",
+        "3,1,line,반가워요.,'-Nice to meet you.",
+    ]
+    translated = parse_sheet(sheet, column="Translation")
+    assert [(c.start, c.end, c.text, c.style) for c in translated] == [
+        (c.start, c.end, t, c.style) for c, t in zip(
+            sorted(ko, key=lambda c: (c.start, c.style != "Title")), ["Seoul", "Hello.", "-Nice to meet you."]
+        )
+    ]
+    for bad in ("start", " "):
+        with pytest.raises(SubtitleError, match="the text column can't be"):
+            parse_sheet(sheet, column=bad)
+
+
+def test_read_subtitles_reads_sheets(tmp_path: Path) -> None:
+    sheet = tmp_path / "lines.tsv"
+    sheet.write_text("text\tstart\nHi.\t2\n", encoding="utf-8")
+    assert [(c.text, c.start) for c in read_subtitles(sheet)] == [("Hi.", 2.0)]
+
+
+def test_cli_sheet_translate_build_column_and_check(tmp_path: Path) -> None:
+    runner = CliRunner()
+    ko = tmp_path / "film.ko.srt"
+    ko.write_text("1\n00:00:00,500 --> 00:00:02,000\n안녕하세요.\n", encoding="utf-8")
+    en = tmp_path / "film.en.srt"
+    en.write_text("1\n00:00:00,400 --> 00:00:02,100\nHello.\n", encoding="utf-8")
+
+    result = runner.invoke(main, ["subtitle", "sheet", str(ko), "--with", str(en), "--out", str(tmp_path / "pair.csv")])
+    assert result.exit_code == 0, result.output
+    result = runner.invoke(
+        main, ["subtitle", "build", str(tmp_path / "pair.csv"), "--column", "translation", "--out", str(tmp_path / "back.en.srt")]
+    )
+    assert result.exit_code == 0, result.output
+    back = read_subtitles(tmp_path / "back.en.srt")
+    assert [(c.start, c.end, c.text) for c in back] == [(0.5, 2.0, "Hello.")]
+
+    script = tmp_path / "film.txt"
+    script.write_text("Hi.\n", encoding="utf-8")
+    result = runner.invoke(main, ["subtitle", "build", str(script), "--column", "translation"])
+    assert result.exit_code != 0 and "only a .csv or .tsv sheet has columns" in result.output
+
+    good = runner.invoke(main, ["subtitle", "check", str(tmp_path / "pair.csv")])
+    assert good.exit_code == 0 and "OK (1 cues)" in good.output
+    flash = tmp_path / "flash.csv"
+    flash.write_text("text,hold\nHi.,0.3\n", encoding="utf-8")
+    bad = runner.invoke(main, ["subtitle", "check", str(flash)])
+    assert bad.exit_code == 1 and "Cue 1 is shown for 0.30s" in bad.output
