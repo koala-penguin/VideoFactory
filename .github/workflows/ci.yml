@@ -46,6 +46,16 @@ jobs:
           FASTMCP_CHECK_FOR_UPDATES: "off"
         run: pytest -v
 
+      - name: Validate example manifests
+        env:
+          DO_NOT_TRACK: "1"
+          FASTMCP_TELEMETRY_MODE: "off"
+          FASTMCP_CHECK_FOR_UPDATES: "off"
+          GFLOW_CLI_TELEMETRY: "0"
+          GFLOW_CLI_UPDATE_CHECK: "0"
+        shell: bash
+        run: vf validate examples/*.yaml
+
       - name: Wheel smoke test (offline demo from a clean venv)
         if: runner.os == 'Linux'
         env:

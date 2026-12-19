@@ -136,6 +136,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   one-line error. Example manifests start with a `yaml-language-server` line pointing editors at
   the published schema. 9 tests.
 
+- **Docs and examples stay in step with the CLI**: a new test scans the README, CONTRIBUTING,
+  `docs/` and example READMEs for `vf ...` calls and fails on an unknown command, subcommand or
+  option; CI now runs `vf validate examples/*.yaml` on every OS. 11 tests.
+
 ### Changed & Fixed
 - **Fix red CI on `main` (Ubuntu only) after 5a900d5**: `test_upload_ref_files_detects_filename_remove_button` passed a Windows path, which is not a path on Linux/macOS, so the Gemini Web upload file name never matched; the test now uses a native path. `docs/CLI.md` regenerated with the indentation-free renderer.
 - **Fix red CI on `main` after #9**: `docs/CLI.md` freshness test failed on Python 3.11 and 3.12 because those versions keep docstring indentation in click's help text (3.13 strips it); the generator now runs `inspect.cleandoc`, so the page is identical on every supported Python. Lint limits that are NaN or infinite are rejected with a clear error (review note on #9) instead of slipping past the check or raising `OverflowError`. 7 tests.
