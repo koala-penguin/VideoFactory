@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Subtitle delivery checklist (`docs/SUBTITLE_DELIVERY.md`)**: one start-to-finish path (time, check/fix, translate in a spreadsheet, check against the picture, burn/merge/mux/WebVTT, CI), linked from the README; `tests/test_subtitle_delivery.py` walks through it with the real CLI so the page keeps working. 2 tests.
 - **`vf subtitle fix` on folders**: `fix FOLDER --in-place` fixes every `.srt`/`.vtt` under a folder (each with its own `.bak`, `.ass` skipped), and `fix FOLDER --out-dir DIR` writes fixed copies keeping names and subfolders; changes are prefixed with the file they belong to. 1 test.
 - **Folder conversion and translation checks**: `vf subtitle convert FOLDER --to vtt [--out-dir DIR]` converts every subtitle file under a folder (keeping subfolders, skipping files already in that format), and `--to` also names the format for a single file; `vf subtitle check SHEET --column translation` checks whether a translation reads in the original timing. 2 tests.
 - **`vf subtitle stats` for folders, README refresh**: `stats` takes folders like `check` and adds a total line (a `total` entry in JSON) for more than one file; the README's subtitle section now shows `check`, `mux`, sheets and the offline example. 1 test.
