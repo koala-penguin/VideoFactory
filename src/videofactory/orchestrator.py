@@ -935,8 +935,8 @@ class Orchestrator:
                         title_duration=float(p.get("title_duration", 3.0)),
                         **timing,
                     )
-                if not isinstance(subs_in, str) or Path(subs_in).suffix.lower() not in (".srt", ".ass"):
-                    raise _bad(f"inputs.{subs_key} must be an .srt or .ass file")
+                if not isinstance(subs_in, str) or Path(subs_in).suffix.lower() not in (".srt", ".ass", ".vtt"):
+                    raise _bad(f"inputs.{subs_key} must be an .srt, .ass or .vtt file")
                 return read_subtitles(Path(subs_in))
             except (SubtitleError, TypeError, ValueError, UnicodeDecodeError) as exc:
                 if isinstance(exc, ProviderError):

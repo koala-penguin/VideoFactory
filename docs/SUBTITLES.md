@@ -85,6 +85,13 @@ vf subtitle stats film.ko.dual.srt                    # cues, time span, reading
 In `.srt` the second language starts with the `{\an8}` tag (top-centre in VLC, mpv and libass); in
 `.ass` it uses a `Top` style at 85% of the dialogue size. Location titles come from the first file.
 
+### WebVTT for web players
+
+Every command that reads or writes subtitles also takes `.vtt` (WebVTT, for HTML5 `<track>` and
+most web players): `vf subtitle build film.txt --format vtt`, `vf subtitle convert film.ko.srt --out
+film.ko.vtt`. Location titles use the `line:0 position:4% align:start` cue settings and a second
+language `line:0`, so web players place them like the burned video.
+
 ## 4. Burn into the video
 
 ```bash

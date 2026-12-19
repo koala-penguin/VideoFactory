@@ -264,7 +264,8 @@ def test_write_and_read_files_by_suffix(tmp_path: Path) -> None:
         (round(c.start, 2), round(c.end, 2), c.text) for c in cues
     ]
     with pytest.raises(SubtitleError):
-        write_subtitles(cues, tmp_path / "demo.vtt")
+        write_subtitles(cues, tmp_path / "demo.txt")
+    assert read_subtitles(write_subtitles(cues, tmp_path / "demo.vtt")) == cues
     with pytest.raises(SubtitleError):
         write_subtitles(cues, tmp_path / "demo.srt", width=1280)
     (tmp_path / "bad.txt").write_text("x", encoding="utf-8")
@@ -519,3 +520,29 @@ def test_subtitle_stats() -> None:
     assert st["widest_line"] == 10 and st["max_lines"] == 2
     empty = subtitle_stats([])
     assert empty["cues"] == 0 and empty["mean_cps"] is None and empty["first_start"] is None
+
+
+def test_webvtt_round_trip_and_parsing() -> None:
+    from videofactory.subtitles import format_vtt_time, merge_dual, parse_vtt, parse_vtt_time, to_vtt
+
+    assert format_vtt_time(3725.5) == "01:02:05.500"
+    assert parse_vtt_time("02:05.500") == 125.5 and parse_vtt_time("1:02:05.500") == 3725.5
+    with pytest.raises(SubtitleError):
+        parse_vtt_time("02:05,500")
+    cues = merge_dual([location_title("서울", 0.0, 3.0), Cue(1.0, 3.0, "a < b & c\nline two")], [Cue(1.0, 3.0, "Hello.")])
+    assert parse_vtt(to_vtt(cues)) == sorted(cues, key=lambda c: (c.start, c.end))
+
+    parsed = parse_vtt(
+        "\ufeffWEBVTT - a title\r\n\r\nNOTE written by hand\r\nsecond note line\r\n\r\n"
+        "STYLE\r\n::cue { color: yellow }\r\n\r\n"
+        "intro\r\n00:01.000 --> 00:02.500 align:center\r\n<v Mina><b>Hi</b> &amp; bye&nbsp;now</v>\r\n\r\n"
+        "00:00:03.000 --> 00:00:04.000 line:0%\r\nOn top\r\n"
+    )
+    assert [(c.start, c.end, c.text, c.style) for c in parsed] == [
+        (1.0, 2.5, "Hi & bye now", "Default"),
+        (3.0, 4.0, "On top", "Top"),
+    ]
+    with pytest.raises(SubtitleError, match="WEBVTT"):
+        parse_vtt("1\n00:00:01,000 --> 00:00:02,000\nnot vtt\n")
+    with pytest.raises(SubtitleError, match="start --> end"):
+        parse_vtt("WEBVTT\n\nid\nno timing here\n")

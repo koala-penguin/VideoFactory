@@ -313,8 +313,8 @@ vf subtitle build [OPTIONS] SCRIPT
 | Option | Description |
 | --- | --- |
 | `SCRIPT` |  |
-| `--out FILE` | Output file (.srt or .ass). Defaults to SCRIPT's name with the language and format suffix. |
-| `--format [srt\|ass]` | Output format (default: from --out, else srt). |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SCRIPT's name with the language and format suffix. |
+| `--format [srt\|ass\|vtt]` | Output format (default: from --out, else srt). |
 | `--lang TEXT` | Language tag for the default file name, e.g. ko -> film.ko.srt. |
 | `--start FLOAT RANGE` | First cue start (seconds).  [default: 0.0; x>=0] |
 | `--cps FLOAT RANGE` | Reading speed in columns/second (a wide CJK character counts as 2).  [default: 17.0; x>0] |
@@ -332,7 +332,7 @@ vf subtitle build [OPTIONS] SCRIPT
 
 ## `vf subtitle burn`
 
-Hard-burn SUBS (.srt or .ass) into VIDEO with FFmpeg/libass, copying the audio as is.
+Hard-burn SUBS (.srt, .ass or .vtt) into VIDEO with FFmpeg/libass, copying the audio as is.
 
 ```text
 vf subtitle burn [OPTIONS] VIDEO SUBS
@@ -379,7 +379,7 @@ vf subtitle convert [OPTIONS] SOURCE
 | Option | Description |
 | --- | --- |
 | `SOURCE` |  |
-| `--out FILE` | Output file (.srt or .ass). Defaults to SOURCE with the other format's suffix. |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SOURCE with the other format's suffix. |
 | `--shift FLOAT` | Move every cue by this many seconds (negative = earlier).  [default: 0.0] |
 | `--max-cps FLOAT RANGE` | Warn about cues read faster than this.  [x>0] |
 | `--lint` | Run the `vf subtitle check` limits on the result and write nothing if any fail. |
@@ -403,7 +403,7 @@ vf subtitle merge [OPTIONS] PRIMARY SECONDARY
 | --- | --- |
 | `PRIMARY` |  |
 | `SECONDARY` |  |
-| `--out FILE` | Output file (.srt or .ass). Defaults to PRIMARY with .dual before the suffix. |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to PRIMARY with .dual before the suffix. |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
@@ -438,7 +438,7 @@ vf subtitle retime [OPTIONS] SOURCE
 | Option | Description |
 | --- | --- |
 | `SOURCE` |  |
-| `--out FILE` | Output file (.srt or .ass). Defaults to SOURCE with .retimed before the suffix. |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SOURCE with .retimed before the suffix. |
 | `--cps FLOAT RANGE` | Reading speed in columns/second (a wide CJK character counts as 2).  [default: 17.0; x>0] |
 | `--min-duration FLOAT RANGE` | [default: 1.0; x>0] |
 | `--max-duration FLOAT RANGE` | [default: 7.0; x>0] |
@@ -474,7 +474,7 @@ vf subtitle sync [OPTIONS] SOURCE
 | --- | --- |
 | `SOURCE` |  |
 | `--at NOW=SHOULD` | A sync point: a subtitle that starts at NOW should start at SHOULD (e.g. 1:02.5=1:03.1). One point shifts everything; two (near the start and near the end) also fix drift.  [required] |
-| `--out FILE` | Output file (.srt or .ass). Defaults to SOURCE with .synced before the suffix. |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SOURCE with .synced before the suffix. |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |

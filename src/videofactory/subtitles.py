@@ -806,8 +806,71 @@ def parse_ass(text: str) -> list[Cue]:
 # --------------------------------------------------------------------------------------------
 
 
+# --------------------------------------------------------------------------------------------
+# WebVTT (web players, HTML5 <track>)
+# --------------------------------------------------------------------------------------------
+
+SUBTITLE_SUFFIXES = (".srt", ".ass", ".vtt")
+_VTT_TIME = re.compile(r"^(?:(\d+):)?([0-5]\d):([0-5]\d)\.(\d{3})$")
+_VTT_SETTINGS = {TITLE_STYLE: " line:0 position:4% align:start", TOP_STYLE: " line:0"}
+
+
+def format_vtt_time(seconds: float) -> str:
+    return format_srt_time(seconds).replace(",", ".")
+
+
+def parse_vtt_time(value: str) -> float:
+    match = _VTT_TIME.match(value.strip())
+    if not match:
+        raise SubtitleError(f"Invalid WebVTT timestamp: {value!r}")
+    h, m, s, ms = match.groups()
+    return round(int(h or 0) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000, 3)
+
+
+def to_vtt(cues: Iterable[Cue]) -> str:
+    """Serialize cues as WebVTT; titles sit top-left and ``Top`` cues top-centre via cue settings."""
+    blocks = ["WEBVTT\n"]
+    for cue in sorted(cues, key=lambda c: (c.start, c.end)):
+        text = "\n".join(line for line in cue.text.splitlines() if line.strip())
+        text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        settings = _VTT_SETTINGS.get(cue.style, "")
+        blocks.append(f"{format_vtt_time(cue.start)} --> {format_vtt_time(cue.end)}{settings}\n{text}\n")
+    return "\n".join(blocks)
+
+
+def parse_vtt(text: str) -> list[Cue]:
+    """Parse WebVTT: skips NOTE/STYLE/REGION blocks and cue ids, drops inline tags."""
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    blocks = [b for b in re.split(r"\n{2,}", text.strip("\n")) if b.strip()]
+    if not blocks or not blocks[0].startswith("WEBVTT"):
+        raise SubtitleError("Not a WebVTT file: the first line must start with WEBVTT")
+    cues: list[Cue] = []
+    for block in blocks[1:]:
+        lines = block.split("\n")
+        if lines[0].startswith(("NOTE", "STYLE", "REGION")):
+            continue
+        if "-->" not in lines[0]:
+            lines = lines[1:]  # cue identifier
+        if not lines or "-->" not in lines[0]:
+            raise SubtitleError(f"Expected a 'start --> end' line in WebVTT block: {block[:40]!r}")
+        left, _, right = lines[0].partition("-->")
+        parts = right.split()
+        if not parts:
+            raise SubtitleError(f"Missing end time in WebVTT line: {lines[0]!r}")
+        start, end = parse_vtt_time(left), parse_vtt_time(parts[0])
+        settings = dict(p.split(":", 1) for p in parts[1:] if ":" in p)
+        style = DEFAULT_STYLE
+        if settings.get("line", "").rstrip("%") == "0":
+            style = TITLE_STYLE if settings.get("align") in ("start", "left") else TOP_STYLE
+        body = re.sub(r"<[^>]*>", "", "\n".join(lines[1:]))
+        body = body.replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&amp;", "&")
+        if body.strip():
+            cues.append(Cue(start=start, end=end, text=body.strip("\n"), style=style))
+    return cues
+
+
 def read_subtitles(path: Path) -> list[Cue]:
-    """Read a ``.srt`` or ``.ass``/``.ssa`` file (UTF-8, BOM allowed)."""
+    """Read a ``.srt``, ``.ass``/``.ssa`` or ``.vtt`` file (UTF-8, BOM allowed)."""
     p = Path(path)
     data = p.read_text(encoding="utf-8-sig")
     ext = p.suffix.lower()
@@ -815,21 +878,23 @@ def read_subtitles(path: Path) -> list[Cue]:
         return parse_srt(data)
     if ext in (".ass", ".ssa"):
         return parse_ass(data)
-    raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt or .ass)")
+    if ext == ".vtt":
+        return parse_vtt(data)
+    raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt, .ass or .vtt)")
 
 
 def write_subtitles(cues: Iterable[Cue], path: Path, **ass_options: object) -> Path:
-    """Write cues as ``.srt`` or ``.ass`` (chosen by suffix), UTF-8 with LF line endings."""
+    """Write cues as ``.srt``, ``.ass`` or ``.vtt`` (chosen by suffix), UTF-8 with LF line endings."""
     p = Path(path)
     ext = p.suffix.lower()
-    if ext == ".srt":
+    if ext in (".srt", ".vtt"):
         if ass_options:
-            raise SubtitleError("ASS options are not valid for .srt output")
-        content = to_srt(cues)
+            raise SubtitleError(f"ASS options are not valid for {ext} output")
+        content = to_srt(cues) if ext == ".srt" else to_vtt(cues)
     elif ext == ".ass":
         content = to_ass(cues, **ass_options)  # type: ignore[arg-type]
     else:
-        raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt or .ass)")
+        raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt, .ass or .vtt)")
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(content)

@@ -55,7 +55,7 @@ def test_example_manifest_plans_offline(tmp_path: Path) -> None:
         ({}, {"script": "hi"}, "inputs.video"),
         ({"video": "v.mp4"}, {}, "exactly one"),
         ({"video": "v.mp4", "subtitles": "a.srt"}, {"script": "hi"}, "exactly one"),
-        ({"video": "v.mp4", "subtitles": "a.txt"}, {}, ".srt or .ass"),
+        ({"video": "v.mp4", "subtitles": "a.txt"}, {}, ".srt, .ass or .vtt"),
         ({"video": "v.mp4"}, {"script": "# only a comment\n"}, "no subtitle lines"),
         ({"video": "v.mp4"}, {"script": "@at nonsense\nhi"}, "bad subtitles"),
         ({"video": "v.mp4"}, {"script": "hi", "cps": 0}, "bad subtitles"),

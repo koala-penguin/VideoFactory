@@ -91,7 +91,7 @@ def burn_subtitles(
     preset: str = "medium",
     timeout: float = 3600.0,
 ) -> Path:
-    """Burn ``subtitles`` (.srt or .ass) into ``video`` and write ``out_file`` (MP4/MKV/MOV).
+    """Burn ``subtitles`` (.srt, .ass or .vtt) into ``video`` and write ``out_file`` (MP4/MKV/MOV).
 
     ``font`` must be installed on the machine (libass falls back to a system font for missing
     glyphs, but a CJK font such as "Malgun Gothic", "Noto Sans CJK KR" or "Yu Gothic" gives the

@@ -97,8 +97,8 @@ def test_convert_warns_on_fast_cues_and_rejects_bad_input(tmp_path: Path) -> Non
     same = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--out", str(src)])
     assert same.exit_code != 0 and "same file" in same.output
 
-    vtt = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--out", str(tmp_path / "x.vtt")])
-    assert vtt.exit_code != 0 and ".srt or .ass" in vtt.output
+    txt = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--out", str(tmp_path / "x.txt")])
+    assert txt.exit_code != 0 and ".srt, .ass or .vtt" in txt.output
 
 
 def test_subtitle_group_is_listed_in_vf_help() -> None:
@@ -268,3 +268,24 @@ def test_subtitle_merge_and_stats(tmp_path: Path) -> None:
     assert text.exit_code == 0 and "2 cues (0 titles)" in text.output
     data = json.loads(runner.invoke(main, ["subtitle", "stats", "--json", str(dual)]).output)
     assert data[str(dual)]["styles"] == ["Default", "Top"]
+
+
+def test_subtitle_convert_to_and_from_webvtt(tmp_path: Path) -> None:
+    src = tmp_path / "film.ko.srt"
+    src.write_text("1\n00:00:00,000 --> 00:00:03,000\n{\\an7}서울\n\n2\n00:00:01,000 --> 00:00:03,000\n안녕 & <잘 가>\n", encoding="utf-8")
+    runner = CliRunner()
+    vtt = tmp_path / "film.ko.vtt"
+    to_vtt_result = runner.invoke(main, ["subtitle", "convert", str(src), "--out", str(vtt)])
+    assert to_vtt_result.exit_code == 0, to_vtt_result.output
+    text = vtt.read_text(encoding="utf-8")
+    assert text.startswith("WEBVTT\n") and "line:0 position:4% align:start" in text and "&amp; &lt;잘 가&gt;" in text
+    back = runner.invoke(main, ["subtitle", "convert", str(vtt)])  # .vtt -> .srt by default
+    assert back.exit_code == 0, back.output
+    assert read_subtitles(tmp_path / "film.ko.srt") == read_subtitles(vtt)
+    script = tmp_path / "lines.txt"
+    script.write_text("@title Busan\nHello there.\n", encoding="utf-8")
+    built = runner.invoke(main, ["subtitle", "build", str(script), "--format", "vtt", "--lang", "en"])
+    assert built.exit_code == 0, built.output
+    assert sorted(c.style for c in read_subtitles(tmp_path / "lines.en.vtt")) == ["Default", "Title"]
+    stats = runner.invoke(main, ["subtitle", "check", str(vtt)])
+    assert stats.exit_code == 0, stats.output

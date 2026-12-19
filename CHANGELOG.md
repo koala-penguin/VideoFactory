@@ -163,6 +163,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   in (default: the middle of the first subtitle) to check font and position before a full burn.
   New `preview_frame()`. 6 tests.
 
+- **WebVTT (`.vtt`) support**: `read_subtitles` / `write_subtitles` and every `vf subtitle`
+  command read and write WebVTT (`to_vtt`, `parse_vtt`); titles and second-language lines map to
+  cue settings (`line:0 position:4% align:start` / `line:0`), `&`, `<`, `>` are escaped, and NOTE,
+  STYLE, REGION blocks, cue ids and inline tags are handled on input. `vf subtitle build --format
+  vtt` and `video.subtitle` inputs accept it too. 3 tests.
+
 ### Changed & Fixed
 - **Fix red CI on `main` (Ubuntu only) after 5a900d5**: `test_upload_ref_files_detects_filename_remove_button` passed a Windows path, which is not a path on Linux/macOS, so the Gemini Web upload file name never matched; the test now uses a native path. `docs/CLI.md` regenerated with the indentation-free renderer.
 - **Fix red CI on `main` after #9**: `docs/CLI.md` freshness test failed on Python 3.11 and 3.12 because those versions keep docstring indentation in click's help text (3.13 strips it); the generator now runs `inspect.cleandoc`, so the page is identical on every supported Python. Lint limits that are NaN or infinite are rejected with a clear error (review note on #9) instead of slipping past the check or raising `OverflowError`. 7 tests.

@@ -15,6 +15,7 @@ from .subtitles import (
     DEFAULT_MAX_WIDTH,
     LINT_DEFAULTS,
     Cue,
+    SUBTITLE_SUFFIXES,
     SubtitleError,
     lint_cues,
     merge_dual,
@@ -63,7 +64,7 @@ def _write(cues: list[Cue], out: Path, fmt: str, width: int, height: int, font: 
 def _format_of(out: Path | None, fmt: str | None, default: str) -> str:
     if fmt:
         return fmt
-    if out is not None and out.suffix.lower() in (".srt", ".ass"):
+    if out is not None and out.suffix.lower() in SUBTITLE_SUFFIXES:
         return out.suffix.lower()[1:]
     return default
 
@@ -89,8 +90,8 @@ def subtitle() -> None:
 @subtitle.command("build")
 @click.argument("script", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
-              help="Output file (.srt or .ass). Defaults to SCRIPT's name with the language and format suffix.")
-@click.option("--format", "fmt", type=click.Choice(["srt", "ass"]), default=None, help="Output format (default: from --out, else srt).")
+              help="Output file (.srt, .ass or .vtt). Defaults to SCRIPT's name with the language and format suffix.")
+@click.option("--format", "fmt", type=click.Choice(["srt", "ass", "vtt"]), default=None, help="Output format (default: from --out, else srt).")
 @click.option("--lang", default=None, help="Language tag for the default file name, e.g. ko -> film.ko.srt.")
 @click.option("--start", default=0.0, show_default=True, type=click.FloatRange(min=0), help="First cue start (seconds).")
 @click.option("--cps", default=DEFAULT_CPS, show_default=True, type=click.FloatRange(min=0, min_open=True),
@@ -160,7 +161,7 @@ def subtitle_build(
 @subtitle.command("convert")
 @click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
-              help="Output file (.srt or .ass). Defaults to SOURCE with the other format's suffix.")
+              help="Output file (.srt, .ass or .vtt). Defaults to SOURCE with the other format's suffix.")
 @click.option("--shift", default=0.0, show_default=True, type=float, help="Move every cue by this many seconds (negative = earlier).")
 @click.option("--max-cps", default=None, type=click.FloatRange(min=0, min_open=True), help="Warn about cues read faster than this.")
 @click.option("--lint", is_flag=True,
@@ -187,8 +188,8 @@ def subtitle_convert(
         other = "ass" if source.suffix.lower() == ".srt" else "srt"
         out_file = source.with_suffix(f".{other}")
     fmt = out_file.suffix.lower()[1:]
-    if fmt not in ("srt", "ass"):
-        raise click.BadParameter("output must end in .srt or .ass", param_hint="--out")
+    if f".{fmt}" not in SUBTITLE_SUFFIXES:
+        raise click.BadParameter("output must end in .srt, .ass or .vtt", param_hint="--out")
     if out_file.resolve() == source.resolve() and shift == 0:
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     if shift:
@@ -248,8 +249,8 @@ def subtitle_check(
 def _derived_output(source: Path, out_file: Path | None, tag: str) -> tuple[Path, str]:
     out = out_file or source.with_name(f"{source.stem}.{tag}{source.suffix}")
     fmt = out.suffix.lower()[1:]
-    if fmt not in ("srt", "ass"):
-        raise click.BadParameter("output must end in .srt or .ass", param_hint="--out")
+    if f".{fmt}" not in SUBTITLE_SUFFIXES:
+        raise click.BadParameter("output must end in .srt, .ass or .vtt", param_hint="--out")
     if out.resolve() == source.resolve():
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     return out, fmt
@@ -268,7 +269,7 @@ def _read_or_fail(source: Path) -> list[Cue]:
               help="A sync point: a subtitle that starts at NOW should start at SHOULD (e.g. 1:02.5=1:03.1). "
                    "One point shifts everything; two (near the start and near the end) also fix drift.")
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
-              help="Output file (.srt or .ass). Defaults to SOURCE with .synced before the suffix.")
+              help="Output file (.srt, .ass or .vtt). Defaults to SOURCE with .synced before the suffix.")
 @_with_ass_options
 def subtitle_sync(source: Path, points: tuple[str, ...], out_file: Path | None, width: int, height: int, font: str) -> None:
     """Fix subtitles that are early, late or drifting against the video."""
@@ -298,7 +299,7 @@ def subtitle_sync(source: Path, points: tuple[str, ...], out_file: Path | None, 
 @subtitle.command("retime")
 @click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
-              help="Output file (.srt or .ass). Defaults to SOURCE with .retimed before the suffix.")
+              help="Output file (.srt, .ass or .vtt). Defaults to SOURCE with .retimed before the suffix.")
 @click.option("--cps", default=DEFAULT_CPS, show_default=True, type=click.FloatRange(min=0, min_open=True),
               help="Reading speed in columns/second (a wide CJK character counts as 2).")
 @click.option("--min-duration", default=1.0, show_default=True, type=click.FloatRange(min=0, min_open=True))
@@ -323,7 +324,7 @@ def subtitle_retime(
 @click.argument("primary", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.argument("secondary", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
-              help="Output file (.srt or .ass). Defaults to PRIMARY with .dual before the suffix.")
+              help="Output file (.srt, .ass or .vtt). Defaults to PRIMARY with .dual before the suffix.")
 @_with_ass_options
 def subtitle_merge(
     primary: Path, secondary: Path, out_file: Path | None, width: int, height: int, font: str
@@ -373,7 +374,7 @@ def subtitle_stats_cmd(files: tuple[Path, ...], as_json: bool) -> None:
 def subtitle_burn(
     video: Path, subs: Path, out_file: Path, font: str, font_size: int | None, crf: int, preset: str
 ) -> None:
-    """Hard-burn SUBS (.srt or .ass) into VIDEO with FFmpeg/libass, copying the audio as is."""
+    """Hard-burn SUBS (.srt, .ass or .vtt) into VIDEO with FFmpeg/libass, copying the audio as is."""
     try:
         out = burn_subtitles(video, subs, out_file, font=font, font_size=font_size, crf=crf, preset=preset)
     except (BurnError, FileNotFoundError) as exc:
