@@ -142,7 +142,7 @@ def test_vf_flow_image_default_t2i_and_out_file(
         for name in ("comfyui", "chatgpt_web", "gemini_web", "notebooklm")
     }
 
-    def _fake_factory(root: Path, state: Any):
+    def _fake_factory(root: Path, state: Any, plugins: Any = None):
         def _build(backend: str, account: str) -> Provider:
             if backend == "flow":
                 return fake_flow
@@ -184,7 +184,7 @@ def test_vf_flow_image_alias_refs_and_character_profile(
 ) -> None:
     fake_flow = _FakeFlowImageProvider(tmp_path / "flow_work")
 
-    def _fake_factory(root: Path, state: Any):
+    def _fake_factory(root: Path, state: Any, plugins: Any = None):
         return lambda backend, account: fake_flow
 
     monkeypatch.setattr(mcp_server, "build_provider_factory", _fake_factory)
@@ -221,7 +221,7 @@ def test_vf_flow_image_validation_rejections(
 ) -> None:
     fake_flow = _FakeFlowImageProvider(tmp_path / "flow_work")
     monkeypatch.setattr(
-        mcp_server, "build_provider_factory", lambda root, state: (lambda b, a: fake_flow)
+        mcp_server, "build_provider_factory", lambda root, state, plugins=None: (lambda b, a: fake_flow)
     )
     server = mcp_server.create_mcp_server(tmp_path)
 
@@ -280,7 +280,7 @@ def test_vf_flow_image_no_fallback_by_default(
         "notebooklm": _SpyFallbackProvider("notebooklm"),
     }
 
-    def _fake_factory(root: Path, state: Any):
+    def _fake_factory(root: Path, state: Any, plugins: Any = None):
         def _build(backend: str, account: str) -> Provider:
             if backend == "flow":
                 return fake_flow

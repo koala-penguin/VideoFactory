@@ -12,8 +12,10 @@ from .subtitles import (
     DEFAULT_CPS,
     DEFAULT_MAX_LINES,
     DEFAULT_MAX_WIDTH,
+    LINT_DEFAULTS,
     Cue,
     SubtitleError,
+    lint_cues,
     parse_script,
     read_subtitles,
     shift_cues,
@@ -94,6 +96,8 @@ def subtitle() -> None:
               help="Seconds an @title location title stays on screen.")
 @click.option("--max-width", default=DEFAULT_MAX_WIDTH, show_default=True, type=click.IntRange(min=2), help="Columns per line.")
 @click.option("--max-lines", default=DEFAULT_MAX_LINES, show_default=True, type=click.IntRange(min=1), help="Lines per cue.")
+@click.option("--lint", is_flag=True,
+              help="Run the `vf subtitle check` limits on the result and write nothing if any fail.")
 @_with_ass_options
 def subtitle_build(
     script: Path,
@@ -108,6 +112,7 @@ def subtitle_build(
     title_duration: float,
     max_width: int,
     max_lines: int,
+    lint: bool,
     width: int,
     height: int,
     font: str,
@@ -136,6 +141,12 @@ def subtitle_build(
         raise click.ClickException(f"{script}: {exc}") from exc
     if not cues:
         raise click.ClickException(f"No subtitle lines in {script}")
+    if lint:
+        problems = lint_cues(cues, max_width=max_width, max_lines=max_lines)
+        for problem in problems:
+            click.echo(f"{script}: {problem}", err=True)
+        if problems:
+            raise click.ClickException(f"{len(problems)} lint problem(s); nothing written")
     _write(cues, out, fmt, width, height, font, max_cps=None)
 
 
@@ -145,12 +156,15 @@ def subtitle_build(
               help="Output file (.srt or .ass). Defaults to SOURCE with the other format's suffix.")
 @click.option("--shift", default=0.0, show_default=True, type=float, help="Move every cue by this many seconds (negative = earlier).")
 @click.option("--max-cps", default=None, type=click.FloatRange(min=0, min_open=True), help="Warn about cues read faster than this.")
+@click.option("--lint", is_flag=True,
+              help="Run the `vf subtitle check` limits on the result and write nothing if any fail.")
 @_with_ass_options
 def subtitle_convert(
     source: Path,
     out_file: Path | None,
     shift: float,
     max_cps: float | None,
+    lint: bool,
     width: int,
     height: int,
     font: str,
@@ -172,7 +186,53 @@ def subtitle_convert(
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     if shift:
         cues = shift_cues(cues, shift)
+    if lint:
+        problems = lint_cues(cues)
+        for problem in problems:
+            click.echo(f"{source}: {problem}", err=True)
+        if problems:
+            raise click.ClickException(f"{len(problems)} lint problem(s); nothing written")
     _write(cues, out_file, fmt, width, height, font, max_cps=max_cps)
+
+
+@subtitle.command("check")
+@click.argument("files", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--max-cps", default=LINT_DEFAULTS["max_cps"], show_default=True, type=click.FloatRange(min=0),
+              help="Reading speed limit in columns/s (CJK characters count 2); 0 turns it off.")
+@click.option("--max-width", default=int(LINT_DEFAULTS["max_width"]), show_default=True, type=click.IntRange(min=0),
+              help="Widest allowed line in columns; 0 turns it off.")
+@click.option("--max-lines", default=int(LINT_DEFAULTS["max_lines"]), show_default=True, type=click.IntRange(min=0),
+              help="Most lines per cue; 0 turns it off.")
+@click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
+              help="Shortest time on screen in seconds; 0 turns it off.")
+def subtitle_check(
+    files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float
+) -> None:
+    """Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
+
+    Exits with status 1 when any file has a problem, so it can guard a CI job.
+    """
+    failed = 0
+    for path in files:
+        try:
+            cues = read_subtitles(path)
+        except (SubtitleError, UnicodeDecodeError) as exc:
+            click.echo(f"{path}: error: {exc}", err=True)
+            failed += 1
+            continue
+        problems = lint_cues(
+            cues, max_cps=max_cps, max_width=max_width, max_lines=max_lines, min_duration=min_duration
+        )
+        if not cues:
+            problems.append("no cues")
+        for problem in problems:
+            click.echo(f"{path}: {problem}")
+        if problems:
+            failed += 1
+        else:
+            click.echo(f"{path}: OK ({len(cues)} cues)")
+    if failed:
+        raise SystemExit(1)
 
 
 @subtitle.command("burn")

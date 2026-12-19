@@ -235,6 +235,7 @@ def resolve_step_chain(
     frugal_mode: bool | None = None,
     available_backends: set[str] | None = None,
 ) -> list[ModelSpec]:
+    registry.check_task_type(step.type, step_name=step.name)
     if step.model:
         spec = registry.validate(step.model, allow_retiring=step.allow_retiring)
         if step.backend not in ("auto", spec.backend):

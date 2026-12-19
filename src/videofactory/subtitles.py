@@ -331,8 +331,41 @@ def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:
     return shifted
 
 
-def validate_cues(cues: Sequence[Cue], *, max_cps: float | None = None) -> list[str]:
-    """Return human-readable warnings: overlapping cues of the same style, or reading too fast."""
+LINT_DEFAULTS: dict[str, float] = {"max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7}
+
+
+def lint_cues(cues: Sequence[Cue], **limits: float | None) -> list[str]:
+    """:func:`validate_cues` with the ``vf subtitle check`` defaults; a limit of 0 or None is off."""
+    unknown = set(limits) - set(LINT_DEFAULTS)
+    if unknown:
+        raise SubtitleError(f"unknown lint limit(s): {', '.join(sorted(unknown))}")
+    merged = {**LINT_DEFAULTS, **limits}
+    for key, val in merged.items():
+        if val is not None and (isinstance(val, bool) or not isinstance(val, (int, float)) or val < 0):
+            raise SubtitleError(f"lint limit {key} must be a number of 0 or more")
+    return validate_cues(
+        cues,
+        max_cps=merged["max_cps"] or None,
+        max_width=int(merged["max_width"]) if merged["max_width"] else None,
+        max_lines=int(merged["max_lines"]) if merged["max_lines"] else None,
+        min_duration=merged["min_duration"] or None,
+    )
+
+
+def validate_cues(
+    cues: Sequence[Cue],
+    *,
+    max_cps: float | None = None,
+    max_width: int | None = None,
+    max_lines: int | None = None,
+    min_duration: float | None = None,
+) -> list[str]:
+    """Return human-readable warnings, numbered by cue position (1-based, file order).
+
+    Always: cues of the same style that overlap. Optionally: reading faster than ``max_cps``
+    columns per second, a line wider than ``max_width`` columns (wide CJK characters count as 2),
+    more than ``max_lines`` lines, or a cue shown for less than ``min_duration`` seconds.
+    """
     warnings: list[str] = []
     ordered = sorted(enumerate(cues, start=1), key=lambda item: (item[1].start, item[0]))
     last_by_style: dict[str, tuple[int, Cue]] = {}
@@ -348,6 +381,15 @@ def validate_cues(cues: Sequence[Cue], *, max_cps: float | None = None) -> list[
             speed = _reading_units(cue.text) / cue.duration
             if speed > max_cps:
                 warnings.append(f"Cue {index} reads at {speed:.1f} columns/s (limit {max_cps:g})")
+        lines = [line for line in cue.text.splitlines() if line.strip()]
+        if max_width is not None:
+            widest = max((text_width(line.strip()) for line in lines), default=0)
+            if widest > max_width:
+                warnings.append(f"Cue {index} has a line {widest} columns wide (limit {max_width})")
+        if max_lines is not None and len(lines) > max_lines:
+            warnings.append(f"Cue {index} has {len(lines)} lines (limit {max_lines})")
+        if min_duration is not None and cue.duration < min_duration:
+            warnings.append(f"Cue {index} is shown for {cue.duration:.2f}s (minimum {min_duration:g}s)")
     return warnings
 
 

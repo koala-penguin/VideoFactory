@@ -9,6 +9,10 @@ A complete, runnable example lives in
 [`examples/plugins/vf-example-plugin/`](../examples/plugins/vf-example-plugin/). It renders
 flat-colour PNG cards locally and is covered by `tests/test_example_plugin.py`.
 
+The quickest start is `vf plugins new my_api`, which writes `vf-my-api-plugin/` with a
+`pyproject.toml` entry point, a provider skeleton that fails safely (`PRE_SUBMIT`, no models
+routed) until you fill it in, and offline tests that check VideoFactory will accept it.
+
 ## 1. Write the provider
 
 A provider is any object with a `name` and five methods (the `Provider` protocol in

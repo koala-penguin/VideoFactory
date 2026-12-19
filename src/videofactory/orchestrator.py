@@ -890,10 +890,12 @@ class Orchestrator:
 
         Subtitles come from ``inputs.subtitles`` (an .srt/.ass file or ``step:`` output) or from an
         inline ``params.script`` written like a ``vf subtitle build`` script (one line per
-        subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both.
+        subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. ``params.lint``
+        (``true`` or a mapping of ``vf subtitle check`` limits) stops the step before FFmpeg when
+        the cues overlap or break a limit.
         """
         from .subtitle_burn import BurnError, burn_subtitles
-        from .subtitles import SubtitleError, parse_script, read_subtitles, write_subtitles
+        from .subtitles import SubtitleError, lint_cues, parse_script, read_subtitles, write_subtitles
 
         p = step.params
 
@@ -931,6 +933,26 @@ class Orchestrator:
             raise _bad(f"bad subtitles: {exc}") from exc
         if not cues:
             raise _bad("no subtitle lines")
+        lint = p.get("lint", False)
+        if lint is not False and lint is not None:
+            if lint is True:
+                lint = {}
+            if not isinstance(lint, dict):
+                raise _bad("params.lint must be true or a mapping of limits")
+            try:
+                problems = lint_cues(cues, **lint)
+            except (SubtitleError, TypeError) as exc:
+                raise _bad(f"bad params.lint: {exc}") from exc
+            if problems:
+                shown = "; ".join(problems[:5]) + (f" (+{len(problems) - 5} more)" if len(problems) > 5 else "")
+                raise _bad(f"subtitles fail the lint check: {shown}")
+        font_size = p.get("font_size")
+        crf = p.get("crf", 18)
+        for key, val in (("font_size", font_size), ("crf", crf)):
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
+                raise _bad(f"params.{key} must be a whole number")
+        if font_size is not None and font_size <= 0:
+            raise _bad("params.font_size must be positive")
 
         stem = f"{step.step_id}_{step.name}"
         srt = out_dir / f"{stem}.srt"
@@ -939,14 +961,13 @@ class Orchestrator:
         write_subtitles(cues, ass)
         out = out_dir / f"{stem}.mp4"
         try:
-            font_size = p.get("font_size")
             burn_subtitles(
                 Path(video),
                 ass,
                 out,
                 font=str(p.get("font", "Arial")),
-                font_size=int(font_size) if font_size is not None else None,
-                crf=int(p.get("crf", 18)),
+                font_size=font_size,
+                crf=crf,
                 preset=str(p.get("preset", "medium")),
             )
         except BurnError as exc:

@@ -86,7 +86,7 @@ def test_cli_flow_image_json_and_seed_cache(
 ) -> None:
     fake_flow = _FakeFlowProvider(tmp_path / "flow_work")
 
-    def _fake_factory(root: Path, state: Any):
+    def _fake_factory(root: Path, state: Any, plugins: Any = None):
         def _build(backend: str, account: str) -> Provider:
             if backend == "flow":
                 return fake_flow

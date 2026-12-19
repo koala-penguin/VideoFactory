@@ -88,7 +88,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   SRT to ASS conversion, `vf subtitle burn` from an `.srt` and the `video.subtitle` sidecar keep
   titles top-left. Other `{\anN}` tags stay plain text. 2 tests.
 
+- **`vf subtitle check`**: lints `.srt`/`.ass` files for overlapping cues, reading speed, line
+  width (CJK-aware), line count and cues shown too briefly, and exits with status 1 on any problem
+  so it can guard a CI job; each limit can be changed or turned off with `0`. `validate_cues()`
+  gains the matching `max_width`, `max_lines` and `min_duration` options. 2 tests.
+
+- **`vf plugins new NAME`**: scaffolds a provider-plugin package (`vf-<name>-plugin/` with a
+  `videofactory.providers` entry point, a provider skeleton that fails as `PRE_SUBMIT` and routes no
+  models until filled in, a README and 3 offline tests of its own). Refuses built-in or invalid
+  names and never overwrites a folder. `vf plugins` still lists plugins. 8 tests.
+
+- **Subtitle lint guard in manifests**: a `video.subtitle` step with `params.lint: true` (or a
+  mapping of limits) stops as `PRE_SUBMIT` before FFmpeg runs when its cues overlap or break the
+  `vf subtitle check` limits. New `lint_cues()` and `LINT_DEFAULTS` are shared with
+  `vf subtitle check`. 7 tests.
+
+- **`vf plan --json` and `vf models`**: `vf plan --json` prints the plan (steps, models,
+  fallbacks, cost class, status, dependencies) plus a summary of steps to run, cached and metered;
+  the table view ends with the same summary line. `vf models` lists every model, built-in and
+  from plugins, and `vf models --type <step type> [--mode ...]` shows the routing order. 4 tests.
+- **PyPI release workflow (manual only)**: `.github/workflows/publish.yml` builds the sdist and
+  wheel, runs `twine check --strict` and a clean-venv smoke test, and publishes to TestPyPI or PyPI
+  with trusted publishing (no stored token) only when a maintainer starts it by hand; the
+  one-time setup is in `docs/RELEASING.md`. `pyproject.toml` gains project URLs, keywords and
+  classifiers. 3 tests.
+
+- **`vf doctor --json` and `vf subtitle build --lint`**: `vf doctor --json` reports the version,
+  workspace, browser, FFmpeg/ffprobe/libass and every provider's preflight as JSON; `vf subtitle
+  build --lint` checks new subtitles against the `vf subtitle check` limits and writes nothing if
+  any fail. 2 tests.
+- **README links work on PyPI**: README images and file links are absolute GitHub URLs, so the
+  PyPI project page shows the showcase images and working links; a test keeps it that way and
+  checks every linked repository file exists. 1 test.
+
+- **Manifest JSON Schema (`vf schema`)**: `docs/manifest.schema.json` (and `vf schema`, which
+  adds installed plugins) gives editors autocompletion and catches typos in step types, models,
+  aliases and backends. Tests validate every example manifest against it, reject typos, and fail
+  when the committed file is stale. `jsonschema` joins the `dev` extras. 10 tests.
+- **CLI reference**: `docs/CLI.md` is generated from the commands' own help
+  (`python -m videofactory.cli_reference > docs/CLI.md`), and a test fails when it is stale. 2 tests.
+- **`vf subtitle convert --lint`**: same guard as `build --lint`, writes nothing when the converted
+  subtitles fail the `vf subtitle check` limits. 1 test.
+
 ### Changed & Fixed
+- **Clear manifest errors**: an unknown step type now fails with the step name and the closest known type ("Unknown step type 'video.subtitel' in step 'a'. Did you mean 'video.subtitle'?") instead of "No active model found", plugin step types count as known, and `vf plan` / `vf run` show manifest and routing mistakes as a one-line error before anything runs instead of a traceback. 4 tests.
+- **Review follow-ups from the 2026-12-19 sprint PR**: `build_orchestrator` now runs plugin discovery once and hands the filtered result to the provider factory, so a plugin dropped for clashing models can't be built for any account; the `video.subtitle` step checks `font_size` and `crf` before FFmpeg runs, so a non-integer YAML value fails as `PRE_SUBMIT` instead of a raw `ValueError`. 5 tests.
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.
 - **Gemini Web Provider Resilience**: Improved `src/videofactory/providers/gemini_web.py` with same-session `"try again"` recovery and media capture hardening, plus expanded unit test coverage in `tests/test_gemini_web.py`.
 - **Privacy Hygiene**: Added personal local-only documentation exclusions to `.gitignore` and removed machine-specific hardcoded paths from tracked repository workflows, custom node defaults, skills, and tests.

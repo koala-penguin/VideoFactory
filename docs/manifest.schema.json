@@ -1,0 +1,257 @@
+{
+  "$defs": {
+    "DailyBudgetConfig": {
+      "properties": {
+        "max_attempts": {
+          "default": 20,
+          "title": "Max Attempts",
+          "type": "integer"
+        },
+        "max_credits": {
+          "default": 100.0,
+          "title": "Max Credits",
+          "type": "number"
+        }
+      },
+      "title": "DailyBudgetConfig",
+      "type": "object"
+    },
+    "StepManifest": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string",
+          "enum": [
+            "audio.music",
+            "audio.overview",
+            "audio.sfx",
+            "audio.tts",
+            "character.profile",
+            "image.edit",
+            "image.generate",
+            "image.mask",
+            "image.synthetic",
+            "image.upscale",
+            "infographic.generate",
+            "research.script",
+            "slides.generate",
+            "video.assemble",
+            "video.generate",
+            "video.hero",
+            "video.interpolate",
+            "video.overview",
+            "video.subtitle",
+            "video.synthetic"
+          ]
+        },
+        "backend": {
+          "title": "Backend",
+          "type": "string",
+          "enum": [
+            "auto",
+            "chatgpt_web",
+            "comfyui",
+            "flow",
+            "gemini_web",
+            "local",
+            "notebooklm"
+          ],
+          "default": "auto"
+        },
+        "model": {
+          "title": "Model",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "chatgpt_web:image",
+                "comfyui:4x-ultrasharp",
+                "comfyui:acestep-v1.5",
+                "comfyui:flux2-klein-9b",
+                "comfyui:hidream-o1",
+                "comfyui:ltx-2.5",
+                "comfyui:minimax-h3",
+                "comfyui:qwen-image-2.1",
+                "comfyui:realesrgan-x4plus",
+                "comfyui:soulx-podcast",
+                "comfyui:stable-audio-3",
+                "comfyui:vibevoice",
+                "flow:nano-pro",
+                "flow:nano2",
+                "flow:nano2-lite",
+                "flow:omni-1.2",
+                "flow:omni-flash",
+                "flow:veo-fast",
+                "flow:veo-lite",
+                "flow:veo-lite-lp",
+                "flow:veo-quality",
+                "gemini_web:image",
+                "gemini_web:music",
+                "gemini_web:video",
+                "local:ffmpeg-assemble",
+                "local:ffmpeg-subtitle",
+                "local:ffmpeg-synth",
+                "local:pillow-synth",
+                "nano-pro",
+                "nano2",
+                "nano2-lite",
+                "notebooklm:audio",
+                "notebooklm:infographic",
+                "notebooklm:research",
+                "notebooklm:slides",
+                "notebooklm:video",
+                "omni-1.2",
+                "omni-flash",
+                "veo-fast",
+                "veo-lite",
+                "veo-lite-lp",
+                "veo-quality"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "complexity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Complexity"
+        },
+        "allow_fallback": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Allow Fallback"
+        },
+        "has_character": {
+          "default": false,
+          "title": "Has Character",
+          "type": "boolean"
+        },
+        "prompt": {
+          "default": "",
+          "title": "Prompt",
+          "type": "string"
+        },
+        "inputs": {
+          "additionalProperties": true,
+          "title": "Inputs",
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "cost_class": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Class"
+        },
+        "max_paid_attempts": {
+          "default": 2,
+          "title": "Max Paid Attempts",
+          "type": "integer"
+        },
+        "allow_retiring": {
+          "default": false,
+          "title": "Allow Retiring",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "title": "StepManifest",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "account": {
+      "default": "default",
+      "title": "Account",
+      "type": "string"
+    },
+    "routing_mode": {
+      "anyOf": [
+        {
+          "enum": [
+            "cloud_first",
+            "local_first"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Routing Mode"
+    },
+    "frugal_mode": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Frugal Mode"
+    },
+    "daily_budgets": {
+      "additionalProperties": {
+        "$ref": "#/$defs/DailyBudgetConfig"
+      },
+      "title": "Daily Budgets",
+      "type": "object"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/StepManifest"
+      },
+      "title": "Steps",
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "steps"
+  ],
+  "title": "VideoFactory project manifest",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/koala-penguin/VideoFactory/raw/main/docs/manifest.schema.json"
+}

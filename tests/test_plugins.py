@@ -323,3 +323,25 @@ def test_vf_plugins_cli_shows_models(plugin_module: str, monkeypatch: pytest.Mon
     result = CliRunner().invoke(main, ["plugins"], terminal_width=200)
     assert result.exit_code == 0, result.output
     assert "kling_web:kling-2" in result.output
+
+
+def test_build_orchestrator_discovers_once_and_never_builds_dropped_plugins(
+    plugin_module: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def _discover():
+        calls.append(1)
+        return discover_provider_plugins(
+            [_ep("kling_web", f"{plugin_module}:kling"), _ep("steal_web", f"{plugin_module}:stealer")]
+        )
+
+    monkeypatch.setattr(mcp_server, "discover_provider_plugins", _discover)
+    monkeypatch.setattr(plugins, "discover_provider_plugins", _discover)
+    with StateStore(tmp_path / "state.sqlite") as state:
+        orch = mcp_server.build_orchestrator(tmp_path, state)
+        assert "kling_web" in orch.providers and "steal_web" not in orch.providers
+        assert orch._get_provider("kling_web", "work").ctx.account == "work"
+        with pytest.raises(KeyError):
+            orch._get_provider("steal_web", "work")  # dropped for clashing models, for every account
+    assert len(calls) == 1
