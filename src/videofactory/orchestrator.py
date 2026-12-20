@@ -1043,7 +1043,7 @@ class Orchestrator:
                 write_subtitles(top, track_files[1])
             out = out_dir / f"{stem}.mkv"
             try:
-                mux_subtitles(Path(video), list(zip(track_files, langs)), out)
+                mux_subtitles(Path(video), list(zip(track_files, langs, strict=True)), out)
             except BurnError as exc:
                 raise _bad(str(exc)) from exc
             finally:

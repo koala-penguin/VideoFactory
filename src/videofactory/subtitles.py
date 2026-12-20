@@ -1,4 +1,4 @@
-"""Multi-language subtitle engine: cue model, SRT/ASS read & write, wrapping and auto-timing.
+"""Multi-language subtitle engine: cue model, SRT/ASS/WebVTT/sheet I/O, wrapping, timing and lint.
 
 Pure Python and offline. Width-aware wrapping counts East Asian wide/fullwidth characters as two
 columns so Korean, Japanese and Chinese lines wrap at the same visual width as Latin text. Chinese
@@ -696,7 +696,7 @@ def fix_cues(
                     )
                     end = target
             ends[i] = end
-    return [replace(c, end=e) if e != c.end else c for c, e in zip(items, ends)], notes
+    return [replace(c, end=e) if e != c.end else c for c, e in zip(items, ends, strict=True)], notes
 
 
 def validate_cues(

@@ -288,7 +288,10 @@ vf studio [OPTIONS]
 
 ## `vf subtitle`
 
-Multi-language subtitles: build .srt/.ass from a script, convert and retime.
+Multi-language subtitles: build, check and fix, translate via sheets, convert, burn and mux.
+
+Files may be .srt, .ass, .vtt or a .csv/.tsv dialogue sheet. See docs/SUBTITLES.md and
+docs/SUBTITLE_DELIVERY.md.
 
 ```text
 vf subtitle [OPTIONS] COMMAND [ARGS]...

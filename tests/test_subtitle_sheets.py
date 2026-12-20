@@ -155,7 +155,8 @@ def test_translation_column_round_trip_and_side_by_side() -> None:
     translated = parse_sheet(sheet, column="Translation")
     assert [(c.start, c.end, c.text, c.style) for c in translated] == [
         (c.start, c.end, t, c.style) for c, t in zip(
-            sorted(ko, key=lambda c: (c.start, c.style != "Title")), ["Seoul", "Hello.", "-Nice to meet you."]
+            sorted(ko, key=lambda c: (c.start, c.style != "Title")), ["Seoul", "Hello.", "-Nice to meet you."],
+            strict=True,
         )
     ]
     for bad in ("start", " "):

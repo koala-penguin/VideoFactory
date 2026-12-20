@@ -1,4 +1,4 @@
-"""`vf subtitle` command group: build subtitles from a script, convert between SRT and ASS, burn into video."""
+"""`vf subtitle` command group: build, check, fix, translate, convert, retime, burn and mux subtitles."""
 
 from __future__ import annotations
 
@@ -100,7 +100,11 @@ def _with_ass_options(func):  # type: ignore[no-untyped-def]
 
 @click.group("subtitle")
 def subtitle() -> None:
-    """Multi-language subtitles: build .srt/.ass from a script, convert and retime."""
+    """Multi-language subtitles: build, check and fix, translate via sheets, convert, burn and mux.
+
+    Files may be .srt, .ass, .vtt or a .csv/.tsv dialogue sheet. See docs/SUBTITLES.md and
+    docs/SUBTITLE_DELIVERY.md.
+    """
 
 
 @subtitle.command("build")
@@ -804,7 +808,7 @@ def subtitle_mux(video: Path, subs: tuple[Path, ...], langs: tuple[str, ...], ou
         langs = tuple(guessed)
     out = out_file or video.with_name(f"{video.stem}.subs.mkv")
     try:
-        mux_subtitles(video, list(zip(subs, langs)), out)
+        mux_subtitles(video, list(zip(subs, langs, strict=True)), out)
     except BurnError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"Added {len(subs)} subtitle track(s): {out}")
