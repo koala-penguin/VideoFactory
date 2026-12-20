@@ -107,6 +107,16 @@ vf subtitle check film.ko.srt --fps 24                        # every start and 
 
 `vf subtitle build --lint` runs the same limits on new subtitles and writes nothing if any fail.
 
+A project can keep its limits in `pyproject.toml`, so CI and everyone's machine check the same way
+(options on the command line still win; `--config FILE` reads another file):
+
+```toml
+[tool.videofactory.subtitle-check]
+max-cps = 17
+min-gap = 0.083
+fps = 24
+```
+
 `vf subtitle fix film.ko.srt` repairs what it can without moving any start time and writes
 `film.ko.fixed.srt`: a cue that runs into the next one ends `--gap` (0.12 s) before it, and a cue
 that flashes by or reads too fast is held longer where the next cue leaves room. With `--min-gap 0.083`
