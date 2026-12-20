@@ -43,6 +43,7 @@ from .subtitles import (
     shift_cues,
     snap_cues,
     stretch_cues,
+    strip_sdh,
     subtitle_stats,
     validate_cues,
     write_subtitles,
@@ -205,6 +206,8 @@ def subtitle_build(
               help="Run the `vf subtitle check` limits on the result and write nothing if any fail.")
 @click.option("--plain", is_flag=True,
               help="Drop styling: <i>/<font> tags and title/top positions (for platforms that reject them).")
+@click.option("--strip-sdh", "strip_sdh_notes", is_flag=True,
+              help="Remove hearing-impaired notes: [sounds], (LAUGHS), speaker labels like JOHN: and music-only lines.")
 @click.option("--snap-fps", type=click.FloatRange(min=1, max=240), default=None,
               help="Move every start and end to the nearest frame at this rate, e.g. 24, 25 or 23.976.")
 @_with_ass_options
@@ -217,6 +220,7 @@ def subtitle_convert(
     max_cps: float | None,
     lint: bool,
     plain: bool,
+    strip_sdh_notes: bool,
     snap_fps: float | None,
     width: int,
     height: int,
@@ -244,6 +248,8 @@ def subtitle_convert(
             cues = _read_or_fail(path)
             if shift:
                 cues = shift_cues(cues, shift)
+            if strip_sdh_notes:
+                cues = strip_sdh(cues)
             if plain:
                 cues = plain_cues(cues)
             if snap_fps:
@@ -274,10 +280,12 @@ def subtitle_convert(
     fmt = out_file.suffix.lower()[1:]
     if f".{fmt}" not in SUBTITLE_SUFFIXES:
         raise click.BadParameter("output must end in .srt, .ass or .vtt", param_hint="--out")
-    if out_file.resolve() == source.resolve() and shift == 0 and not plain and not snap_fps:
+    if out_file.resolve() == source.resolve() and shift == 0 and not plain and not snap_fps and not strip_sdh_notes:
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     if shift:
         cues = shift_cues(cues, shift)
+    if strip_sdh_notes:
+        cues = strip_sdh(cues)
     if plain:
         cues = plain_cues(cues)
     if snap_fps:

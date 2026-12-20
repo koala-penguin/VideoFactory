@@ -408,6 +408,7 @@ vf subtitle convert [OPTIONS] SOURCE
 | `--max-cps FLOAT RANGE` | Warn about cues read faster than this.  [x>0] |
 | `--lint` | Run the `vf subtitle check` limits on the result and write nothing if any fail. |
 | `--plain` | Drop styling: <i>/<font> tags and title/top positions (for platforms that reject them). |
+| `--strip-sdh` | Remove hearing-impaired notes: [sounds], (LAUGHS), speaker labels like JOHN: and music-only lines. |
 | `--snap-fps FLOAT RANGE` | Move every start and end to the nearest frame at this rate, e.g. 24, 25 or 23.976.  [1<=x<=240] |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
