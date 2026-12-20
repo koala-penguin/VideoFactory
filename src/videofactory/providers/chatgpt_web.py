@@ -43,6 +43,37 @@ CHATGPT_ASSISTANT_TURN_SELECTOR = (
 CHATGPT_COMPLETION_ACTION_SELECTOR = (
     'button[data-testid="copy-turn-action-button"], [data-turn-key] .turn-action-controls button'
 )
+CHATGPT_FILE_INPUT_SELECTOR = 'input[type="file"]:not([disabled]):not([capture])'
+CHATGPT_MULTI_FILE_INPUT_SELECTOR = 'input[type="file"][multiple]:not([disabled]):not([capture])'
+
+
+async def _find_upload_input(page: Any, *, multi: bool, timeout_s: float = 10.0) -> Any:
+    """Select an enabled non-capture file input (skipping hidden camera inputs).
+
+    ChatGPT Web keeps composer file inputs briefly ``disabled`` while React hydrates
+    after the textarea becomes visible, so poll until an enabled input is present.
+    """
+    selectors = (
+        (CHATGPT_MULTI_FILE_INPUT_SELECTOR,)
+        if multi
+        else (CHATGPT_MULTI_FILE_INPUT_SELECTOR, CHATGPT_FILE_INPUT_SELECTOR)
+    )
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    while True:
+        for sel in selectors:
+            loc = page.locator(sel).first
+            if await loc.count():
+                return loc
+        if time.monotonic() >= deadline:
+            break
+        await page.wait_for_timeout(250)
+    raise ProviderError(
+        "ChatGPT reference image requested but an enabled file upload input was not found."
+        if not multi
+        else "ChatGPT multiple reference images requested but an enabled multiple-file upload input was not found.",
+        error_class=ErrorClass.PRE_SUBMIT,
+        charged="no",
+    )
 
 
 class ChatGPTWebProvider:
@@ -259,13 +290,7 @@ class ChatGPTWebProvider:
 
                     excluded_srcs: set[str] = set(await self._collect_excluded_img_srcs(page))
                     if ref_files:
-                        file_input = page.locator('input[type="file"]').first
-                        if not await file_input.count():
-                            raise ProviderError(
-                                "ChatGPT reference image requested but file upload input was not found.",
-                                error_class=ErrorClass.PRE_SUBMIT,
-                                charged="no",
-                            )
+                        file_input = await _find_upload_input(page, multi=len(ref_files) > 1)
                         await file_input.set_input_files(ref_files)
                         await page.wait_for_timeout(2000)
                         excluded_srcs.update(await self._collect_excluded_img_srcs(page))
