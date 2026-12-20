@@ -380,6 +380,7 @@ vf subtitle check [OPTIONS] FILES...
 | `--max-width INTEGER RANGE` | Widest allowed line in columns; 0 turns it off.  [default: 42; x>=0] |
 | `--max-lines INTEGER RANGE` | Most lines per cue; 0 turns it off.  [default: 2; x>=0] |
 | `--min-duration FLOAT RANGE` | Shortest time on screen in seconds; 0 turns it off.  [default: 0.7; x>=0] |
+| `--min-gap FLOAT RANGE` | Shortest gap between two cues in seconds, e.g. 0.083 (2 frames at 24 fps); 0 turns it off.  [default: 0; x>=0] |
 | `--video PATH` | Also flag cues that run past the end of this video. A folder matches each file to the video with the same name start (film.ko.srt -> film.mp4). |
 | `--format [text\|json\|github]` | json: one report for all FILES; github: workflow-command annotations for GitHub Actions.  [default: text] |
 | `--column TEXT` | For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).  [default: text] |
@@ -449,6 +450,7 @@ vf subtitle fix [OPTIONS] SOURCE
 | `--gap FLOAT RANGE` | Seconds left between a trimmed cue and the next one.  [default: 0.12; x>=0] |
 | `--min-duration FLOAT RANGE` | Hold cues at least this long where there's room; 0 turns it off.  [default: 0.7; x>=0] |
 | `--max-cps FLOAT RANGE` | Hold fast cues long enough to read at this speed where there's room; 0 turns it off.  [default: 20.0; x>=0] |
+| `--min-gap FLOAT RANGE` | Trim cues that end less than this before the next one starts, e.g. 0.083; 0 turns it off.  [default: 0.0; x>=0] |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |

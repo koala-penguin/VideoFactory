@@ -895,7 +895,7 @@ class Orchestrator:
         (one line per subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. An
         optional second language (``inputs.subtitles_top`` or ``params.script_top``) is shown
         top-centre. ``params.mode: soft`` adds selectable MKV tracks (``params.lang``/``lang_top``)
-        instead of burning. ``params.fix`` (``true`` or ``gap``/``min_duration``/``max_cps``) runs
+        instead of burning. ``params.fix`` (``true`` or ``gap``/``min_duration``/``max_cps``/``min_gap``) runs
         :func:`~videofactory.subtitles.fix_cues` on each language first. ``params.lint`` (``true``
         or a mapping of ``vf subtitle check`` limits) stops the step before FFmpeg when the cues
         overlap or break a limit.
@@ -987,8 +987,8 @@ class Orchestrator:
         if fix is not False and fix is not None:
             if fix is True:
                 fix = {}
-            if not isinstance(fix, dict) or set(fix) - {"gap", "min_duration", "max_cps"}:
-                raise _bad("params.fix must be true or a mapping of gap, min_duration and max_cps")
+            if not isinstance(fix, dict) or set(fix) - {"gap", "min_duration", "max_cps", "min_gap"}:
+                raise _bad("params.fix must be true or a mapping of gap, min_duration, max_cps and min_gap")
             limits = {k: (v if k == "gap" or v != 0 else None) for k, v in fix.items()}
             try:
                 primary = fix_cues(primary, **limits)[0]

@@ -364,3 +364,30 @@ def test_convert_plain_drops_tags_and_positions(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     text = (tmp_path / "plain.srt").read_text(encoding="utf-8")
     assert "{\\an" not in text and "<i>" not in text and "안녕하세요" in text
+
+
+def test_min_gap_is_checked_and_fixed_when_asked(tmp_path: Path) -> None:
+    cues = [Cue(0, 2, "Hello there."), Cue(2.02, 3.5, "Next line here."), Cue(3.6, 5, "Last one.")]
+    assert lint_cues(cues) == []  # off by default
+    assert lint_cues(cues, min_gap=0.083) == ["Cue 2 starts 0.020s after cue 1 ends (minimum gap 0.083s)"]
+    fixed, notes = fix_cues(cues, min_gap=0.083)
+    assert [c.end for c in fixed] == [1.9, 3.5, 5]  # trimmed to the usual 0.12 s gap
+    assert notes == ["Cue 1: ends at 1.900s so at least 0.083s separate it from the next cue"]
+    assert lint_cues(fixed, min_gap=0.083) == []
+    assert fix_cues(cues) == (cues, [])  # without min_gap a 0.02 s gap is left alone
+    tight, notes = fix_cues([Cue(0, 1, "a"), Cue(0.05, 1.05, "b")], min_gap=0.2, min_duration=None, max_cps=None)
+    assert notes[0] == "Cue 1: starts too close to the next cue to fix by trimming; left as is"
+
+    src = tmp_path / "a.srt"
+    write_subtitles(cues, src)
+    runner = CliRunner()
+    assert runner.invoke(main, ["subtitle", "check", str(src)]).exit_code == 0
+    bad = runner.invoke(main, ["subtitle", "check", str(src), "--min-gap", "0.083"])
+    assert bad.exit_code == 1 and "minimum gap 0.083s" in bad.output
+    result = runner.invoke(main, ["subtitle", "fix", str(src), "--min-gap", "0.083"])
+    assert result.exit_code == 0 and "with 1 change(s)" in result.output
+    assert runner.invoke(main, ["subtitle", "check", str(tmp_path / "a.fixed.srt"), "--min-gap", "0.083"]).exit_code == 0
+
+
+def test_lint_speed_ignores_float_noise() -> None:
+    assert lint_cues([Cue(3.5, 3.55, "x")], min_duration=0) == []  # 1 / 0.05 is a hair over 20 in floats

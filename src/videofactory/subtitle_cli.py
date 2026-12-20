@@ -293,6 +293,8 @@ def subtitle_convert(
               help="Most lines per cue; 0 turns it off.")
 @click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
               help="Shortest time on screen in seconds; 0 turns it off.")
+@click.option("--min-gap", default=LINT_DEFAULTS["min_gap"], show_default=True, type=click.FloatRange(min=0),
+              help="Shortest gap between two cues in seconds, e.g. 0.083 (2 frames at 24 fps); 0 turns it off.")
 @click.option("--video", type=click.Path(exists=True, path_type=Path), default=None,
               help="Also flag cues that run past the end of this video. A folder matches each file to the "
                    "video with the same name start (film.ko.srt -> film.mp4).")
@@ -303,7 +305,7 @@ def subtitle_convert(
               help="For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).")
 def subtitle_check(
     files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float,
-    video: Path | None, out_format: str, column: str,
+    min_gap: float, video: Path | None, out_format: str, column: str,
 ) -> None:
     """Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
 
@@ -333,7 +335,8 @@ def subtitle_check(
             continue
         try:
             problems = lint_cues(
-                cues, max_cps=max_cps, max_width=max_width, max_lines=max_lines, min_duration=min_duration
+                cues, max_cps=max_cps, max_width=max_width, max_lines=max_lines, min_duration=min_duration,
+                min_gap=min_gap,
             )
         except SubtitleError as exc:
             raise click.ClickException(str(exc)) from exc
@@ -515,10 +518,12 @@ def _read_or_fail(source: Path) -> list[Cue]:
               help="Hold cues at least this long where there's room; 0 turns it off.")
 @click.option("--max-cps", default=LINT_DEFAULTS["max_cps"], show_default=True, type=click.FloatRange(min=0),
               help="Hold fast cues long enough to read at this speed where there's room; 0 turns it off.")
+@click.option("--min-gap", default=0.0, show_default=True, type=click.FloatRange(min=0),
+              help="Trim cues that end less than this before the next one starts, e.g. 0.083; 0 turns it off.")
 @_with_ass_options
 def subtitle_fix_cmd(
     source: Path, out_file: Path | None, in_place: bool, out_dir: Path | None, gap: float, min_duration: float,
-    max_cps: float, width: int, height: int, font: str,
+    max_cps: float, min_gap: float, width: int, height: int, font: str,
 ) -> None:
     """Fix overlapping, flashing and too-fast cues in SOURCE without moving any start time.
 
@@ -527,7 +532,7 @@ def subtitle_fix_cmd(
     then whatever `vf subtitle check` would still report. SOURCE may be a folder, with --in-place
     (its .srt and .vtt files) or --out-dir.
     """
-    limits = {"gap": gap, "min_duration": min_duration, "max_cps": max_cps}
+    limits = {"gap": gap, "min_duration": min_duration, "max_cps": max_cps, "min_gap": min_gap}
     ass = {"width": width, "height": height, "font": font}
     if source.is_dir():
         if out_file is not None:
@@ -568,10 +573,13 @@ def _fix_file(
 ) -> None:
     """Fix one file for `vf subtitle fix` and report the changes; ``label`` prefixes each line."""
     fmt = out.suffix.lower()[1:]
-    min_duration, max_cps = limits["min_duration"], limits["max_cps"]
+    min_duration, max_cps, min_gap = limits["min_duration"], limits["max_cps"], limits["min_gap"]
     try:
         original = _read_or_fail(source)
-        fixed, notes = fix_cues(original, gap=limits["gap"], min_duration=min_duration or None, max_cps=max_cps or None)
+        fixed, notes = fix_cues(
+            original, gap=limits["gap"], min_duration=min_duration or None, max_cps=max_cps or None,
+            min_gap=min_gap or None,
+        )
     except SubtitleError as exc:
         raise click.ClickException(f"{label}{exc}") from exc
     for note in notes:
@@ -587,7 +595,7 @@ def _fix_file(
         write_subtitles(fixed, out, **_ass_options(fmt, ass["width"], ass["height"], ass["font"]))
     except SubtitleError as exc:
         raise click.ClickException(f"{label}{exc}") from exc
-    left = lint_cues(fixed, min_duration=min_duration, max_cps=max_cps)
+    left = lint_cues(fixed, min_duration=min_duration, max_cps=max_cps, min_gap=min_gap)
     click.echo(f"Wrote {len(fixed)} cues with {len(notes)} change(s): {out}")
     for problem in left:
         click.echo(f"{label}still: {problem}", err=True)

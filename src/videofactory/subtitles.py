@@ -670,7 +670,10 @@ def subtitle_stats(cues: Sequence[Cue]) -> dict[str, object]:
     }
 
 
-LINT_DEFAULTS: dict[str, float] = {"max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7}
+LINT_DEFAULTS: dict[str, float] = {
+    "max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7,
+    "min_gap": 0,  # off by default; delivery specs often ask for 2 frames (0.083 s at 24 fps)
+}
 
 
 def lint_cues(cues: Sequence[Cue], **limits: float | None) -> list[str]:
@@ -690,6 +693,7 @@ def lint_cues(cues: Sequence[Cue], **limits: float | None) -> list[str]:
         max_width=int(merged["max_width"]) if merged["max_width"] else None,
         max_lines=int(merged["max_lines"]) if merged["max_lines"] else None,
         min_duration=merged["min_duration"] or None,
+        min_gap=merged["min_gap"] or None,
     )
 
 
@@ -700,16 +704,18 @@ def fix_cues(
     gap: float = 0.12,
     min_duration: float | None = LINT_DEFAULTS["min_duration"],
     max_cps: float | None = LINT_DEFAULTS["max_cps"],
+    min_gap: float | None = None,
 ) -> tuple[list[Cue], list[str]]:
     """Fix timing problems that :func:`lint_cues` reports, without moving any start time.
 
     Within each style (dialogue, titles and the top language are separate): a cue that runs into
     the next one ends ``gap`` seconds before it starts; a cue shown too briefly or read too fast
-    (``min_duration``, ``max_cps``) is held longer, as far as the next cue allows. Starts, text
+    (``min_duration``, ``max_cps``) is held longer, as far as the next cue allows. With ``min_gap``,
+    a cue that ends less than that before the next one starts is trimmed to leave it. Starts, text
     and order never change. Returns the fixed cues (same order as given) and one note per change,
     numbered like :func:`validate_cues` (1-based, file order).
     """
-    for name, value in (("gap", gap), ("min_duration", min_duration), ("max_cps", max_cps)):
+    for name, value in (("gap", gap), ("min_duration", min_duration), ("max_cps", max_cps), ("min_gap", min_gap)):
         if value is not None and (isinstance(value, bool) or not math.isfinite(value) or value < 0):
             raise SubtitleError(f"{name} must be a finite number of 0 or more")
     items = list(cues)
@@ -723,7 +729,7 @@ def fix_cues(
         for pos, i in enumerate(indexes):
             cue = items[i]
             nxt = items[indexes[pos + 1]].start if pos + 1 < len(indexes) else None
-            limit = None if nxt is None else round(nxt - gap, 3)
+            limit = None if nxt is None else round(nxt - max(gap, min_gap or 0.0), 3)
             end = ends[i]
             if limit is not None and end > nxt:
                 if limit > cue.start:
@@ -731,6 +737,12 @@ def fix_cues(
                     notes.append(f"Cue {i + 1}: ends at {end:.3f}s so it no longer overlaps the next cue")
                 else:
                     notes.append(f"Cue {i + 1}: starts too close to the next cue to fix by trimming; left as is")
+            elif limit is not None and min_gap and round(nxt - end, 3) < min_gap:
+                if limit > cue.start:
+                    end = limit
+                    notes.append(f"Cue {i + 1}: ends at {end:.3f}s so at least {min_gap:g}s separate it from the next cue")
+                else:
+                    notes.append(f"Cue {i + 1}: too close to the next cue to leave a {min_gap:g}s gap; left as is")
             want = 0.0
             if min_duration:
                 want = min_duration
@@ -758,12 +770,14 @@ def validate_cues(
     max_width: int | None = None,
     max_lines: int | None = None,
     min_duration: float | None = None,
+    min_gap: float | None = None,
 ) -> list[str]:
     """Return human-readable warnings, numbered by cue position (1-based, file order).
 
     Always: cues of the same style that overlap. Optionally: reading faster than ``max_cps``
     columns per second, a line wider than ``max_width`` columns (wide CJK characters count as 2),
-    more than ``max_lines`` lines, or a cue shown for less than ``min_duration`` seconds.
+    more than ``max_lines`` lines, a cue shown for less than ``min_duration`` seconds, or a cue
+    that starts less than ``min_gap`` seconds after the previous one (same style) ends.
     """
     warnings: list[str] = []
     ordered = sorted(enumerate(cues, start=1), key=lambda item: (item[1].start, item[0]))
@@ -774,10 +788,15 @@ def validate_cues(
             warnings.append(
                 f"Cue {index} starts at {cue.start:.3f}s before cue {prev[0]} ends at {prev[1].end:.3f}s"
             )
+        elif prev is not None and min_gap is not None and round(cue.start - prev[1].end, 3) < min_gap:
+            warnings.append(
+                f"Cue {index} starts {cue.start - prev[1].end:.3f}s after cue {prev[0]} ends "
+                f"(minimum gap {min_gap:g}s)"
+            )
         if prev is None or cue.end > prev[1].end:
             last_by_style[cue.style] = (index, cue)
         if max_cps is not None:
-            speed = _reading_units(cue.text) / cue.duration
+            speed = round(_reading_units(cue.text) / cue.duration, 6)  # 1 / 0.05 is a hair over 20 in floats
             if speed > max_cps:
                 warnings.append(f"Cue {index} reads at {speed:.1f} columns/s (limit {max_cps:g})")
         lines = [line for line in cue.text.splitlines() if line.strip()]

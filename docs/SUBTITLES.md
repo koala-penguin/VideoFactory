@@ -100,13 +100,15 @@ matches each subtitle file to the video whose name it starts with (`ep1.ko.srt` 
 ```bash
 vf subtitle check film.ko.srt film.en.srt
 vf subtitle check film.ko.srt --max-cps 17 --min-duration 0   # stricter speed, no flash check
+vf subtitle check film.ko.srt --min-gap 0.083                 # also 2 frames (24 fps) between cues
 ```
 
 `vf subtitle build --lint` runs the same limits on new subtitles and writes nothing if any fail.
 
 `vf subtitle fix film.ko.srt` repairs what it can without moving any start time and writes
 `film.ko.fixed.srt`: a cue that runs into the next one ends `--gap` (0.12 s) before it, and a cue
-that flashes by or reads too fast is held longer where the next cue leaves room. It prints each
+that flashes by or reads too fast is held longer where the next cue leaves room. With `--min-gap 0.083`
+it also trims cues that end less than that before the next one starts. It prints each
 change and anything `check` would still report, such as a line that is simply too long. For an
 `.srt` or `.vtt`, `--in-place` overwrites the file and keeps the original as `film.ko.srt.bak`
 (nothing is written when no cue changes). A folder works too: `vf subtitle fix subs --in-place`

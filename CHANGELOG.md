@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Minimum gap between cues**: `vf subtitle check --min-gap 0.083` (and `min_gap` in `params.lint`) flags cues that start too soon after the previous one ends, as delivery specs ask for (often 2 frames); `vf subtitle fix --min-gap` and `params.fix: {min_gap: ...}` trim them. Off by default, so existing checks are unchanged. Reading speed is compared after rounding, so a 0.05 s single-letter cue no longer reads as 20.0000001 columns/s. 2 tests.
 - **`vf subtitle convert --plain`**: drops `<i>`/`<font>` tags, `{\...}` overrides and title/top positions (new `plain_cues`) for platforms that show tags as text or reject positioned SRT. 1 test.
 - **`vf subtitle check --video FOLDER`**: matches each subtitle file to the video whose name it starts with (`ep1.ko.srt` -> `ep1.mp4`, never `ep10.mp4`), measures each video once, and reports files with no matching video. 1 test.
 - **Folder `sync` and `retime`**: `vf subtitle sync FOLDER --at ... --out-dir DIR` and `retime FOLDER --out-dir DIR` apply the same fix to every subtitle file under a folder (e.g. all languages of one film), keeping names and subfolders; legacy `.ssa` files are written back as `.ass` here and in `fix --out-dir`. 1 test.
