@@ -69,7 +69,7 @@ def probe_video_size(video: Path) -> tuple[int, int]:
     ffprobe = find_ffmpeg_bin("ffprobe")
     proc = _run(
         [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-         "-of", "json", str(video)],
+         "-of", "json", str(Path(video).resolve())],
         timeout=30,
     )
     if proc.returncode != 0:
@@ -288,7 +288,7 @@ def subtitle_tracks(video: Path) -> list[dict[str, str]]:
     ffprobe = find_ffmpeg_bin("ffprobe")
     proc = _run(
         [ffprobe, "-v", "error", "-select_streams", "s", "-show_entries", "stream=codec_name:stream_tags=language",
-         "-of", "json", str(video)],
+         "-of", "json", str(Path(video).resolve())],
         timeout=30,
     )
     if proc.returncode != 0:
@@ -339,7 +339,10 @@ def extract_subtitles(video: Path, out_file: Path, *, track: int = 0, timeout: f
 
 def _container_start(video: Path) -> float:
     ffprobe = find_ffmpeg_bin("ffprobe")
-    proc = _run([ffprobe, "-v", "error", "-show_entries", "format=start_time", "-of", "json", str(video)], timeout=30)
+    proc = _run(
+        [ffprobe, "-v", "error", "-show_entries", "format=start_time", "-of", "json", str(Path(video).resolve())],
+        timeout=30,
+    )
     try:
         value = float((json.loads(proc.stdout or "{}").get("format") or {}).get("start_time", 0) or 0)
     except (TypeError, ValueError):
@@ -350,7 +353,10 @@ def _container_start(video: Path) -> float:
 def video_duration(video: Path) -> float:
     """Length of ``video`` in seconds (container duration)."""
     ffprobe = find_ffmpeg_bin("ffprobe")
-    proc = _run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(video)], timeout=30)
+    proc = _run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(Path(video).resolve())],
+        timeout=30,
+    )
     if proc.returncode != 0:
         raise BurnError(f"ffprobe could not read {video}: {proc.stderr.strip()}")
     try:

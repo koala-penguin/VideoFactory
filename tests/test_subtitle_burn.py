@@ -213,3 +213,27 @@ def test_mux_keeps_sheet_titles_as_ass_in_mkv(tmp_path: Path) -> None:
     sheet.write_text("text,start,hold,kind\nSeoul,0,1,title\nHello,0.5,1,\n", encoding="utf-8")
     out = mux_subtitles(clip, [(sheet, "en")], tmp_path / "out.mkv")
     assert [t["codec"] for t in subtitle_tracks(out)] == ["ass"]
+
+
+def test_extract_default_name_ignores_an_unsafe_language_tag(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "clip.mp4", audio=False)
+    subs = tmp_path / "s.srt"
+    subs.write_text("1\n00:00:00,500 --> 00:00:01,500\nHello\n", encoding="utf-8")
+    odd = tmp_path / "odd.mkv"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-i", str(subs), "-map", "0", "-map", "1",
+         "-c", "copy", "-c:s", "srt", "-metadata:s:s:0", "language=a/b", str(odd)],
+        check=True, stdin=subprocess.DEVNULL,
+    )
+    result = CliRunner().invoke(main, ["subtitle", "extract", str(odd)])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "odd.und.srt").is_file()
+
+
+def test_probes_read_a_relative_path_that_starts_with_a_dash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from videofactory.subtitle_burn import video_duration
+
+    _make_clip(tmp_path / "-clip.mp4", audio=False)
+    monkeypatch.chdir(tmp_path)
+    assert video_duration(Path("-clip.mp4")) > 1.5
+    assert probe_video_size(Path("-clip.mp4")) == (320, 180)

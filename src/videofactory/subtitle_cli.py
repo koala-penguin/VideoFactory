@@ -853,6 +853,8 @@ def subtitle_extract(video: Path, track: int, out_file: Path | None, list_only: 
             return
         if out_file is None:
             lang = tracks[track]["language"] if 0 <= track < len(tracks) else "und"
+            if not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", lang):
+                lang = "und"  # the tag comes from the file; never let it shape the output path
             out_file = video.with_name(f"{video.stem}.{lang}.srt")
         extract_subtitles(video, out_file, track=track)
     except BurnError as exc:
