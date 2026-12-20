@@ -561,6 +561,23 @@ def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:
     return shifted
 
 
+
+def snap_cues(cues: Iterable[Cue], fps: float) -> list[Cue]:
+    """Move every start and end to the nearest frame boundary at ``fps`` (e.g. 24, 25, 23.976).
+
+    Delivery specs often want subtitle changes on frame boundaries. A cue never collapses: if both
+    ends land on the same frame, it keeps one frame. Times are rounded to the millisecond after.
+    """
+    if isinstance(fps, bool) or not math.isfinite(fps) or not 1 <= fps <= 240:
+        raise SubtitleError("fps must be a number from 1 to 240, e.g. 24, 25 or 23.976")
+    out = []
+    for cue in cues:
+        first = round(cue.start * fps)
+        last = max(round(cue.end * fps), first + 1)
+        out.append(replace(cue, start=round(first / fps, 3), end=round(last / fps, 3)))
+    return out
+
+
 def parse_time(value: str) -> float:
     """``12.5``, ``1:02.5`` or ``0:01:02.5`` -> seconds (also accepts SRT ``00:01:02,500``)."""
     text = value.strip().replace(",", ".")

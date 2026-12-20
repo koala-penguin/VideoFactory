@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Frame-accurate timing (`vf subtitle convert --snap-fps`)**: moves every start and end to the nearest frame at 24, 25, 23.976 or any rate up to 240 (new `snap_cues`), keeping at least one frame per cue, for delivery specs that want subtitle changes on frame boundaries. Run `check` after, since two cues inside one frame can end up touching. 1 test.
 - **Minimum gap between cues**: `vf subtitle check --min-gap 0.083` (and `min_gap` in `params.lint`) flags cues that start too soon after the previous one ends, as delivery specs ask for (often 2 frames); `vf subtitle fix --min-gap` and `params.fix: {min_gap: ...}` trim them. Off by default, so existing checks are unchanged. Reading speed is compared after rounding, so a 0.05 s single-letter cue no longer reads as 20.0000001 columns/s. 2 tests.
 - **`vf subtitle convert --plain`**: drops `<i>`/`<font>` tags, `{\...}` overrides and title/top positions (new `plain_cues`) for platforms that show tags as text or reject positioned SRT. 1 test.
 - **`vf subtitle check --video FOLDER`**: matches each subtitle file to the video whose name it starts with (`ep1.ko.srt` -> `ep1.mp4`, never `ep10.mp4`), measures each video once, and reports files with no matching video. 1 test.

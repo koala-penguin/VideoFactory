@@ -391,3 +391,23 @@ def test_min_gap_is_checked_and_fixed_when_asked(tmp_path: Path) -> None:
 
 def test_lint_speed_ignores_float_noise() -> None:
     assert lint_cues([Cue(3.5, 3.55, "x")], min_duration=0) == []  # 1 / 0.05 is a hair over 20 in floats
+
+
+def test_snap_cues_to_frame_boundaries(tmp_path: Path) -> None:
+    from videofactory.subtitles import snap_cues
+
+    cues = [Cue(1.01, 2.49, "a"), Cue(3.001, 3.010, "b"), Cue(0, 1, "c", style="Title")]
+    snapped = snap_cues(cues, 25)
+    assert [(c.start, c.end) for c in snapped] == [(1.0, 2.48), (3.0, 3.04), (0.0, 1.0)]  # b keeps one frame
+    assert snapped[2].style == "Title"
+    ntsc = snap_cues([Cue(10.0, 12.0, "x")], 23.976)
+    assert ntsc[0].start == round(240 / 23.976, 3) and ntsc[0].end == round(288 / 23.976, 3)
+    for bad in (0, 500, float("nan")):
+        with pytest.raises(SubtitleError, match="fps must be"):
+            snap_cues(cues, bad)
+
+    src = tmp_path / "a.srt"
+    write_subtitles(cues[:2], src)
+    result = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--snap-fps", "25", "--out", str(tmp_path / "b.srt")])
+    assert result.exit_code == 0, result.output
+    assert [(c.start, c.end) for c in read_subtitles(tmp_path / "b.srt")] == [(1.0, 2.48), (3.0, 3.04)]
