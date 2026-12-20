@@ -86,10 +86,19 @@ def _is_hangul(ch: str) -> bool:
     )
 
 
+# Formatting that players hide: SRT's <i>/<b>/<u>/<s>/<font ...> tags and ASS override blocks {\...}.
+_MARKUP = re.compile(r"</?(?:i|b|u|s|font)(?:\s[^<>]*)?>|\{\\[^{}]*\}", re.IGNORECASE)
+
+
+def visible_text(text: str) -> str:
+    """``text`` without formatting tags, as a viewer reads it."""
+    return _MARKUP.sub("", text)
+
+
 def text_width(text: str) -> int:
-    """Display width in half-width columns (wide/fullwidth characters count as 2)."""
+    """Display width in half-width columns (wide/fullwidth characters count as 2; tags count 0)."""
     width = 0
-    for ch in text:
+    for ch in visible_text(text):
         if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
             continue
         width += 2 if _is_wide(ch) else 1
@@ -189,7 +198,7 @@ def wrap_text(
 
 
 def _reading_units(text: str) -> int:
-    return text_width(re.sub(r"\s+", "", text))
+    return text_width(re.sub(r"\s+", "", visible_text(text)))
 
 
 def auto_time(

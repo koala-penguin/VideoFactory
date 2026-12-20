@@ -234,3 +234,14 @@ def test_times_reject_scientific_fractional_minutes_and_huge_values(value: str) 
         parse_time(value)
     with pytest.raises(SubtitleError, match="Line 1"):
         parse_script(f"@hold {value}\nHi.")
+
+
+def test_formatting_tags_do_not_count_toward_width_or_speed() -> None:
+    from videofactory.subtitles import Cue, lint_cues, text_width, visible_text, wrap_text
+
+    tagged = '<i>Hello</i> <font color="#ff0000">there</font>'
+    assert visible_text(tagged) == "Hello there" and text_width(tagged) == 11
+    assert lint_cues([Cue(0, 1, tagged)]) == []  # was flagged as 45 columns/s and 47 columns wide
+    assert text_width("{\\an8}위") == 2 and text_width("a < b {not a tag}") == len("a < b {not a tag}")
+    lines = wrap_text("<i>one two three four five six seven eight</i>", max_width=20)
+    assert all(text_width(line) <= 20 for line in lines) and lines[0].startswith("<i>")
