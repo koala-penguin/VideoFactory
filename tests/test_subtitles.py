@@ -546,3 +546,17 @@ def test_webvtt_round_trip_and_parsing() -> None:
         parse_vtt("1\n00:00:01,000 --> 00:00:02,000\nnot vtt\n")
     with pytest.raises(SubtitleError, match="start --> end"):
         parse_vtt("WEBVTT\n\nid\nno timing here\n")
+
+
+def test_retime_cues_handles_two_cues_that_start_together() -> None:
+    from videofactory.subtitles import retime_cues
+
+    cues = [
+        Cue(start=1.0, end=3.0, text="first speaker"),
+        Cue(start=1.0, end=2.5, text="second speaker"),
+        Cue(start=5.0, end=6.0, text="later"),
+    ]
+    out = retime_cues(cues, min_duration=1.0, max_duration=7.0)
+    assert [c.start for c in out] == [1.0, 1.0, 5.0]
+    assert all(c.end > c.start for c in out)
+    assert max(c.end for c in out[:2]) <= 5.0 - 0.12 + 1e-9

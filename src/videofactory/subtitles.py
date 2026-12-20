@@ -575,7 +575,9 @@ def retime_cues(
             continue
         want = min(max_duration, max(min_duration, _reading_units(cue.text) / cps))
         end = cue.start + want
-        nxt = next((c for c in ordered[i + 1 :] if c.style == cue.style), None)
+        # The next cue of this style that starts later; one that starts at the same moment (two
+        # speakers shown at once) can't bound this cue's end.
+        nxt = next((c for c in ordered[i + 1 :] if c.style == cue.style and c.start > cue.start), None)
         if nxt is not None:
             end = min(end, nxt.start - gap)
         end = round(end, 3)

@@ -195,6 +195,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `video_duration()`. 6 tests.
 
 ### Changed & Fixed
+- **`vf subtitle retime` with two cues that start together**: two dialogue cues at the same start (two speakers shown at once) made `retime_cues` produce a zero-length cue and stop with an error; a cue's end is now bounded only by the next cue that starts later. 1 test.
 - **Review pass over the subtitle work**: `zip()` calls that pair tracks with languages and cues with new end times are now `strict=True`, so a length mismatch fails loudly; module and command-group docstrings describe the full `vf subtitle` toolset; `docs/ARCHITECTURE.md` gains a section on how the subtitle modules are layered.
 - **Assembled cuts no longer grow extra silence after still images**: `assemble_video` gave each still image a silent track from the endless `anullsrc` and relied on `-shortest`, which can overshoot while libx264 still buffers frames (Windows CI saw the 8 s offline demo come out at 9.5 s). The normalize step now cuts silent clips with an explicit `-t` whenever the clip length is known. 1 test.
 - **Fix red CI on `main` (Ubuntu only) after 5a900d5**: `test_upload_ref_files_detects_filename_remove_button` passed a Windows path, which is not a path on Linux/macOS, so the Gemini Web upload file name never matched; the test now uses a native path. `docs/CLI.md` regenerated with the indentation-free renderer.
