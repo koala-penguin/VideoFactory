@@ -310,6 +310,7 @@ def subtitle_check(
     files = _expand_folders(files)
     failed = 0
     lengths: dict[Path, float] = {}
+    clips = _video_files(video) if video is not None else []
     report: list[dict[str, object]] = []
     for path in files:
         try:
@@ -330,7 +331,7 @@ def subtitle_check(
             raise click.ClickException(str(exc)) from exc
         if not cues:
             problems.append("no cues")
-        clip = _matching_video(path, video) if video is not None else None
+        clip = _matching_video(path, video, clips) if video is not None else None
         if video is not None and clip is None:
             problems.append(f"no video in {video} matches this file's name")
         if clip is not None:
@@ -438,16 +439,22 @@ def _derived_output(source: Path, out_file: Path | None, tag: str) -> tuple[Path
 _VIDEO_SUFFIXES = (".mp4", ".mkv", ".mov", ".m4v", ".webm", ".avi")
 
 
-def _matching_video(subs: Path, video: Path) -> Path | None:
-    """``video`` itself, or for a folder the video whose stem starts ``subs``'s name the longest
+def _video_files(video: Path) -> list[Path]:
+    """``video`` itself, or every video file under a folder (walked once per command)."""
+    if not video.is_dir():
+        return [video]
+    return sorted(p for p in video.rglob("*") if p.is_file() and p.suffix.lower() in _VIDEO_SUFFIXES)
+
+
+def _matching_video(subs: Path, video: Path, clips: list[Path]) -> Path | None:
+    """``video`` itself, or for a folder the clip whose stem starts ``subs``'s name the longest
     (``film.ko.srt`` and ``film.en.vtt`` both match ``film.mp4``; ``film2.ko.srt`` does not)."""
     if not video.is_dir():
         return video
     best: Path | None = None
-    for clip in video.rglob("*"):
-        if clip.is_file() and clip.suffix.lower() in _VIDEO_SUFFIXES and subs.name.startswith(clip.stem + "."):
-            if best is None or len(clip.stem) > len(best.stem):
-                best = clip
+    for clip in clips:
+        if subs.name.startswith(clip.stem + ".") and (best is None or len(clip.stem) > len(best.stem)):
+            best = clip
     return best
 
 

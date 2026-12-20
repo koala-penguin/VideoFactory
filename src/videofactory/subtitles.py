@@ -11,6 +11,7 @@ SRT (which has no styling) writes them as plain cues.
 
 from __future__ import annotations
 
+import bisect
 import csv
 import io
 import math
@@ -445,17 +446,30 @@ def _sheet_seconds(value: float) -> str:
     return text or "0"
 
 
-def _best_match(cue: Cue, others: Sequence[Cue]) -> str:
-    """Text of the cue in ``others`` (same kind: title or not) that overlaps ``cue`` the longest."""
-    best, best_overlap = "", 0.0
-    is_title = cue.style == TITLE_STYLE
-    for other in others:
-        if (other.style == TITLE_STYLE) != is_title:
-            continue
-        overlap = min(cue.end, other.end) - max(cue.start, other.start)
-        if overlap > best_overlap:
-            best, best_overlap = other.text, overlap
-    return best
+class _OverlapIndex:
+    """Finds the cue that overlaps a time span the longest, in O(log n + k) per lookup."""
+
+    def __init__(self, cues: Iterable[Cue]) -> None:
+        self.cues = sorted(cues, key=lambda c: c.start)
+        self.starts = [c.start for c in self.cues]
+        self.longest = max((c.duration for c in self.cues), default=0.0)
+
+    def best(self, start: float, end: float) -> Cue | None:
+        best, best_overlap = None, 0.0
+        # Only cues starting before ``end`` and no earlier than the longest cue before ``start`` can overlap.
+        lo = bisect.bisect_left(self.starts, start - self.longest)
+        hi = bisect.bisect_left(self.starts, end)
+        for other in self.cues[lo:hi]:
+            overlap = min(end, other.end) - max(start, other.start)
+            if overlap > best_overlap:
+                best, best_overlap = other, overlap
+        return best
+
+
+def _best_match(cue: Cue, titles: _OverlapIndex, lines: _OverlapIndex) -> str:
+    """Text of the cue of the same kind (title or not) that overlaps ``cue`` the longest."""
+    match = (titles if cue.style == TITLE_STYLE else lines).best(cue.start, cue.end)
+    return match.text if match is not None else ""
 
 
 def _needs_guard(text: str) -> bool:
@@ -494,13 +508,15 @@ def cues_to_sheet(
     buf = io.StringIO()
     writer = csv.writer(buf, delimiter=delimiter, lineterminator="\n")
     others = [c for c in translation or () if c.style != TOP_STYLE]
+    titles = _OverlapIndex(c for c in others if c.style == TITLE_STYLE)
+    lines = _OverlapIndex(c for c in others if c.style != TITLE_STYLE)
     extra = translate or translation is not None
     writer.writerow(["start", "hold", "kind", "text", *(["translation"] if extra else [])])
     for cue in rows:
         kind = "title" if cue.style == TITLE_STYLE else "line"
         row = [_sheet_seconds(cue.start), _sheet_seconds(cue.duration), kind, _sheet_text(cue.text)]
         if extra:
-            row.append(_sheet_text(_best_match(cue, others)) if others else "")
+            row.append(_sheet_text(_best_match(cue, titles, lines)) if others else "")
         writer.writerow(row)
     return buf.getvalue()
 

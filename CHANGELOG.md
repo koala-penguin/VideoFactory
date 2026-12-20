@@ -195,6 +195,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `video_duration()`. 6 tests.
 
 ### Changed & Fixed
+- **Faster on long files**: `vf subtitle sheet --with` matched every row against every cue of the other language (about 2 s for 5,000 cues, minutes for a season); it now uses a sorted index (0.1 s for 50,000), checked against the old result on random inputs. `check --video FOLDER` walks the video folder once instead of once per subtitle file. 1 test.
 - **Formatting tags no longer count as text**: SRT `<i>`/`<b>`/`<u>`/`<s>`/`<font>` tags and ASS `{\...}` overrides are ignored when measuring line width, wrapping and reading speed (`text_width`, new `visible_text`), so `<i>Hello</i>` no longer reads as 12 columns and gets flagged by `check`. 1 test.
 - **Stricter times in scripts, sheets and `--at`**: times must be plain `12.5`, `1:02.5` or `0:01:02.5` under 100 hours (what SRT can hold); scientific notation (`@hold 1e9` used to make a 31-year cue), fractional minutes (`1.5:30`) and out-of-range minutes are refused with the line or row. A randomized hostile-input test confirmed every parser fails only with `SubtitleError`. 14 tests.
 - **Sheet round trips are exact (found by a randomized round-trip test)**: location titles are timed to the millisecond like every other cue (a title's end could come out as 7.311999… seconds), and a text that already starts with the `'` formula guard (e.g. `'=` or `''-`) keeps it through `vf subtitle sheet` and back. 1 test.

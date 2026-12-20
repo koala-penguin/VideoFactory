@@ -237,7 +237,13 @@ def test_times_reject_scientific_fractional_minutes_and_huge_values(value: str) 
 
 
 def test_formatting_tags_do_not_count_toward_width_or_speed() -> None:
-    from videofactory.subtitles import Cue, lint_cues, text_width, visible_text, wrap_text
+    from videofactory.subtitles import (
+        Cue,
+        lint_cues,
+        text_width,
+        visible_text,
+        wrap_text,
+    )
 
     tagged = '<i>Hello</i> <font color="#ff0000">there</font>'
     assert visible_text(tagged) == "Hello there" and text_width(tagged) == 11
@@ -245,3 +251,17 @@ def test_formatting_tags_do_not_count_toward_width_or_speed() -> None:
     assert text_width("{\\an8}위") == 2 and text_width("a < b {not a tag}") == len("a < b {not a tag}")
     lines = wrap_text("<i>one two three four five six seven eight</i>", max_width=20)
     assert all(text_width(line) <= 20 for line in lines) and lines[0].startswith("<i>")
+
+
+def test_translation_matching_scales_to_long_files() -> None:
+    import time
+
+    from videofactory.subtitles import Cue, cues_to_sheet
+
+    ko = [Cue(i * 2.0, i * 2.0 + 1.5, f"줄 {i}") for i in range(20000)]
+    en = [Cue(i * 2.0 + 0.1, i * 2.0 + 1.4, f"line {i}") for i in range(20000)]
+    began = time.perf_counter()
+    sheet = cues_to_sheet(ko, translation=en)
+    assert time.perf_counter() - began < 5  # was quadratic: about 30 s for 20k cues
+    rows = sheet.splitlines()
+    assert rows[1].endswith(",줄 0,line 0") and rows[-1].endswith(",줄 19999,line 19999")
