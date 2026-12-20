@@ -37,6 +37,7 @@ from .subtitles import (
     parse_script,
     parse_sheet,
     parse_time,
+    plain_cues,
     read_subtitles,
     retime_cues,
     shift_cues,
@@ -201,6 +202,8 @@ def subtitle_build(
 @click.option("--max-cps", default=None, type=click.FloatRange(min=0, min_open=True), help="Warn about cues read faster than this.")
 @click.option("--lint", is_flag=True,
               help="Run the `vf subtitle check` limits on the result and write nothing if any fail.")
+@click.option("--plain", is_flag=True,
+              help="Drop styling: <i>/<font> tags and title/top positions (for platforms that reject them).")
 @_with_ass_options
 def subtitle_convert(
     source: Path,
@@ -210,6 +213,7 @@ def subtitle_convert(
     shift: float,
     max_cps: float | None,
     lint: bool,
+    plain: bool,
     width: int,
     height: int,
     font: str,
@@ -236,6 +240,8 @@ def subtitle_convert(
             cues = _read_or_fail(path)
             if shift:
                 cues = shift_cues(cues, shift)
+            if plain:
+                cues = plain_cues(cues)
             if lint:
                 problems = lint_cues(cues)
                 for problem in problems:
@@ -262,10 +268,12 @@ def subtitle_convert(
     fmt = out_file.suffix.lower()[1:]
     if f".{fmt}" not in SUBTITLE_SUFFIXES:
         raise click.BadParameter("output must end in .srt, .ass or .vtt", param_hint="--out")
-    if out_file.resolve() == source.resolve() and shift == 0:
+    if out_file.resolve() == source.resolve() and shift == 0 and not plain:
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     if shift:
         cues = shift_cues(cues, shift)
+    if plain:
+        cues = plain_cues(cues)
     if lint:
         problems = lint_cues(cues)
         for problem in problems:

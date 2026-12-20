@@ -96,6 +96,21 @@ def visible_text(text: str) -> str:
     return _MARKUP.sub("", text)
 
 
+
+def plain_cues(cues: Iterable[Cue]) -> list[Cue]:
+    """Cues without styling, for players or platforms that show tags as text or reject them:
+    formatting tags are removed and every cue gets the default style (bottom-centre).
+
+    A cue left with no visible text is dropped.
+    """
+    out = []
+    for cue in cues:
+        text = "\n".join(line.strip() for line in visible_text(cue.text).splitlines() if line.strip())
+        if text:
+            out.append(replace(cue, text=text, style=DEFAULT_STYLE))
+    return out
+
+
 def text_width(text: str) -> int:
     """Display width in half-width columns (wide/fullwidth characters count as 2; tags count 0)."""
     width = 0

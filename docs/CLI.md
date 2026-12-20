@@ -405,6 +405,7 @@ vf subtitle convert [OPTIONS] SOURCE
 | `--shift FLOAT` | Move every cue by this many seconds (negative = earlier).  [default: 0.0] |
 | `--max-cps FLOAT RANGE` | Warn about cues read faster than this.  [x>0] |
 | `--lint` | Run the `vf subtitle check` limits on the result and write nothing if any fail. |
+| `--plain` | Drop styling: <i>/<font> tags and title/top positions (for platforms that reject them). |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |

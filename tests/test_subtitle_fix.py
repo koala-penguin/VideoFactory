@@ -344,3 +344,23 @@ def test_sync_and_retime_a_folder_into_out_dir(tmp_path: Path) -> None:
     ):
         bad = runner.invoke(main, ["subtitle", cmd, *args])
         assert bad.exit_code != 0 and message in bad.output, bad.output
+
+
+def test_convert_plain_drops_tags_and_positions(tmp_path: Path) -> None:
+    from videofactory.subtitles import plain_cues
+
+    cues = [
+        Cue(0, 2, "서울", style="Title"),
+        Cue(0.5, 1.5, "<i>Hello</i> {\\b1}there{\\b0}"),
+        Cue(0.5, 1.5, "Salut", style="Top"),
+        Cue(2, 3, "<i></i>"),
+    ]
+    assert plain_cues(cues) == [Cue(0, 2, "서울"), Cue(0.5, 1.5, "Hello there"), Cue(0.5, 1.5, "Salut")]
+
+    src = tmp_path / "film.ko.srt"
+    write_subtitles([Cue(0, 2, "서울", style="Title"), Cue(2.5, 4, "<i>안녕하세요</i>")], src)
+    assert "{\\an7}" in src.read_text(encoding="utf-8")
+    result = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--plain", "--out", str(tmp_path / "plain.srt")])
+    assert result.exit_code == 0, result.output
+    text = (tmp_path / "plain.srt").read_text(encoding="utf-8")
+    assert "{\\an" not in text and "<i>" not in text and "안녕하세요" in text
