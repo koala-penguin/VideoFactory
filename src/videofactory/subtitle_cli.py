@@ -285,8 +285,9 @@ def subtitle_convert(
               help="Most lines per cue; 0 turns it off.")
 @click.option("--min-duration", default=LINT_DEFAULTS["min_duration"], show_default=True, type=click.FloatRange(min=0),
               help="Shortest time on screen in seconds; 0 turns it off.")
-@click.option("--video", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
-              help="Also flag cues that run past the end of this video.")
+@click.option("--video", type=click.Path(exists=True, path_type=Path), default=None,
+              help="Also flag cues that run past the end of this video. A folder matches each file to the "
+                   "video with the same name start (film.ko.srt -> film.mp4).")
 @click.option("--format", "out_format", type=click.Choice(["text", "json", "github"]), default="text",
               show_default=True,
               help="json: one report for all FILES; github: workflow-command annotations for GitHub Actions.")
@@ -308,7 +309,7 @@ def subtitle_check(
     """
     files = _expand_folders(files)
     failed = 0
-    length: float | None = None
+    lengths: dict[Path, float] = {}
     report: list[dict[str, object]] = []
     for path in files:
         try:
@@ -329,12 +330,16 @@ def subtitle_check(
             raise click.ClickException(str(exc)) from exc
         if not cues:
             problems.append("no cues")
-        if video is not None:
-            if length is None:
+        clip = _matching_video(path, video) if video is not None else None
+        if video is not None and clip is None:
+            problems.append(f"no video in {video} matches this file's name")
+        if clip is not None:
+            if clip not in lengths:
                 try:
-                    length = video_duration(video)
+                    lengths[clip] = video_duration(clip)
                 except BurnError as exc:
                     raise click.ClickException(str(exc)) from exc
+            length = lengths[clip]
             for index, cue in enumerate(cues, start=1):
                 if cue.start >= length:
                     problems.append(f"Cue {index} starts at {cue.start:.3f}s, after the video ends ({length:.3f}s)")
@@ -428,6 +433,22 @@ def _derived_output(source: Path, out_file: Path | None, tag: str) -> tuple[Path
     if out.resolve() == source.resolve():
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     return out, fmt
+
+
+_VIDEO_SUFFIXES = (".mp4", ".mkv", ".mov", ".m4v", ".webm", ".avi")
+
+
+def _matching_video(subs: Path, video: Path) -> Path | None:
+    """``video`` itself, or for a folder the video whose stem starts ``subs``'s name the longest
+    (``film.ko.srt`` and ``film.en.vtt`` both match ``film.mp4``; ``film2.ko.srt`` does not)."""
+    if not video.is_dir():
+        return video
+    best: Path | None = None
+    for clip in video.rglob("*"):
+        if clip.is_file() and clip.suffix.lower() in _VIDEO_SUFFIXES and subs.name.startswith(clip.stem + "."):
+            if best is None or len(clip.stem) > len(best.stem):
+                best = clip
+    return best
 
 
 def _as_writable(path: Path) -> Path:

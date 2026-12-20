@@ -93,7 +93,8 @@ Check finished files before delivery or in CI. `vf subtitle check` lists overlap
 read faster than 20 columns per second, lines wider than 42 columns (Korean, Japanese and Chinese
 characters count as 2), cues with more than 2 lines, and cues shown for under 0.7 s. It exits with
 status 1 when any file has a problem; pass `0` to any limit to turn that check off. Add
-`--video film.mp4` to also flag cues that start or end after the video does.
+`--video film.mp4` to also flag cues that start or end after the video does; `--video videos/`
+matches each subtitle file to the video whose name it starts with (`ep1.ko.srt` -> `ep1.mp4`).
 
 ```bash
 vf subtitle check film.ko.srt film.en.srt

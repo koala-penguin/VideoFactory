@@ -380,7 +380,7 @@ vf subtitle check [OPTIONS] FILES...
 | `--max-width INTEGER RANGE` | Widest allowed line in columns; 0 turns it off.  [default: 42; x>=0] |
 | `--max-lines INTEGER RANGE` | Most lines per cue; 0 turns it off.  [default: 2; x>=0] |
 | `--min-duration FLOAT RANGE` | Shortest time on screen in seconds; 0 turns it off.  [default: 0.7; x>=0] |
-| `--video FILE` | Also flag cues that run past the end of this video. |
+| `--video PATH` | Also flag cues that run past the end of this video. A folder matches each file to the video with the same name start (film.ko.srt -> film.mp4). |
 | `--format [text\|json\|github]` | json: one report for all FILES; github: workflow-command annotations for GitHub Actions.  [default: text] |
 | `--column TEXT` | For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).  [default: text] |
 | `--help` | Show this message and exit. |

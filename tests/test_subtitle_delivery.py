@@ -77,3 +77,24 @@ def test_delivery_checklist_against_the_picture(tmp_path: Path) -> None:
     assert "after the video ends" in _vf("check", late, "--video", video, ok=False)
     _vf("mux", video, ko, en)
     assert [t["language"] for t in subtitle_tracks(tmp_path / "final.subs.mkv")] == ["kor", "eng"]
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="FFmpeg is not installed")
+def test_check_matches_subtitles_to_videos_in_a_folder(tmp_path: Path) -> None:
+    from videofactory.providers.local_media import generate_synthetic_video
+
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    generate_synthetic_video(videos / "ep1.mp4", duration=2, width=320, height=180)
+    generate_synthetic_video(videos / "ep10.mp4", duration=6, width=320, height=180)
+    subs = tmp_path / "subs"
+    subs.mkdir()
+    cue_at_4s = "1\n00:00:04,000 --> 00:00:05,000\nLate line.\n"
+    (subs / "ep1.ko.srt").write_text(cue_at_4s, encoding="utf-8")   # ep1 is only 2 s long
+    (subs / "ep10.ko.srt").write_text(cue_at_4s, encoding="utf-8")  # fits ep10 (6 s), not ep1
+    (subs / "trailer.ko.srt").write_text(cue_at_4s, encoding="utf-8")
+
+    out = _vf("check", subs, "--video", videos, ok=False)
+    assert "ep1.ko.srt: Cue 1 starts at 4.000s, after the video ends" in out
+    assert "ep10.ko.srt: OK (1 cues)" in out
+    assert "trailer.ko.srt: no video in" in out

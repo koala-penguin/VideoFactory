@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **`vf subtitle check --video FOLDER`**: matches each subtitle file to the video whose name it starts with (`ep1.ko.srt` -> `ep1.mp4`, never `ep10.mp4`), measures each video once, and reports files with no matching video. 1 test.
 - **Folder `sync` and `retime`**: `vf subtitle sync FOLDER --at ... --out-dir DIR` and `retime FOLDER --out-dir DIR` apply the same fix to every subtitle file under a folder (e.g. all languages of one film), keeping names and subfolders; legacy `.ssa` files are written back as `.ass` here and in `fix --out-dir`. 1 test.
 - **Subtitle delivery checklist (`docs/SUBTITLE_DELIVERY.md`)**: one start-to-finish path (time, check/fix, translate in a spreadsheet, check against the picture, burn/merge/mux/WebVTT, CI), linked from the README; `tests/test_subtitle_delivery.py` walks through it with the real CLI so the page keeps working. 2 tests.
 - **`vf subtitle fix` on folders**: `fix FOLDER --in-place` fixes every `.srt`/`.vtt` under a folder (each with its own `.bak`, `.ass` skipped), and `fix FOLDER --out-dir DIR` writes fixed copies keeping names and subfolders; changes are prefixed with the file they belong to. 1 test.
