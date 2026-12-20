@@ -214,3 +214,23 @@ def test_sheet_round_trip_keeps_quotes_and_millisecond_titles() -> None:
     assert "''=already guarded" in sheet and "'''-two quotes" in sheet and ",'plain quote" in sheet
     key = lambda c: (c.start, c.end, c.style, c.text)
     assert sorted(parse_sheet(sheet, max_width=1000), key=key) == sorted(cues, key=key)
+
+
+@pytest.mark.parametrize(
+    ("value", "seconds"),
+    [("12.5", 12.5), ("1:02.5", 62.5), ("0:01:02.5", 62.5), (" 2:30 ", 150.0), ("99:59:59.999", 359999.999)],
+)
+def test_times_accept_plain_clock_values(value: str, seconds: float) -> None:
+    from videofactory.subtitles import parse_time
+
+    assert parse_time(value) == seconds
+
+
+@pytest.mark.parametrize("value", ["1e9", "1.5:30", "1:60", "0:61:00", "100:00:00", "-1", "1:2:3:4", "inf", ""])
+def test_times_reject_scientific_fractional_minutes_and_huge_values(value: str) -> None:
+    from videofactory.subtitles import parse_time
+
+    with pytest.raises(SubtitleError):
+        parse_time(value)
+    with pytest.raises(SubtitleError, match="Line 1"):
+        parse_script(f"@hold {value}\nHi.")

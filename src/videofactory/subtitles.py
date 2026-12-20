@@ -236,21 +236,25 @@ def auto_time(
 _DIRECTIVE = re.compile(r"^@(?P<name>[a-z]+)(?:\((?P<arg>[^)]*)\))?(?:\s+(?P<rest>.*))?$")
 
 
+_CLOCK = re.compile(r"^(?:(\d+):)?(?:(\d+):)?(\d+(?:\.\d+)?)$")
+MAX_TIME = 360_000.0  # 100 hours: the most SRT (99:59:59,999) and the other formats can hold
+
+
 def _parse_clock(value: str, line_no: int) -> float:
-    """``12.5``, ``1:02.5`` or ``0:01:02.5`` -> seconds."""
-    parts = value.strip().split(":")
-    try:
-        if not 1 <= len(parts) <= 3 or any(p.strip() == "" for p in parts):
-            raise ValueError
-        nums = [float(p) for p in parts]
-    except ValueError:
-        raise SubtitleError(f"Line {line_no}: invalid time {value!r} (use 12.5, 1:02.5 or 0:01:02.5)") from None
-    if any(not math.isfinite(n) or n < 0 for n in nums) or any(n >= 60 for n in nums[1:]):
+    """``12.5``, ``1:02.5`` or ``0:01:02.5`` -> seconds (plain digits only, under 100 hours)."""
+    match = _CLOCK.match(value.strip())
+    if not match:
+        raise SubtitleError(f"Line {line_no}: invalid time {value!r} (use 12.5, 1:02.5 or 0:01:02.5)")
+    first, second, last = match.groups()
+    # "1:02.5" is minutes:seconds and "0:01:02.5" hours:minutes:seconds.
+    hours, minutes = (first, second) if second is not None else (None, first)
+    seconds = float(last)
+    if (minutes is not None or hours is not None) and seconds >= 60 or hours is not None and int(minutes) >= 60:
         raise SubtitleError(f"Line {line_no}: invalid time {value!r}")
-    seconds = 0.0
-    for n in nums:
-        seconds = seconds * 60 + n
-    return round(seconds, 3)
+    total = (int(hours or 0) * 60 + int(minutes or 0)) * 60 + seconds
+    if total >= MAX_TIME:
+        raise SubtitleError(f"Line {line_no}: time {value!r} is 100 hours or more")
+    return round(total, 3)
 
 
 def parse_script(
