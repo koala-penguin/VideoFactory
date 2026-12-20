@@ -418,7 +418,10 @@ def test_upload_ref_files_detects_filename_remove_button() -> None:
 
     prov = GeminiWebProvider()
     page = _FakeUploadPage()
-    asyncio.run(prov._upload_ref_files(page, _ZeroBtn(), [r"D:\tmp\cut26_keyframe.jpg"]))
+    # A native path for the OS running the test: the browser names the upload after the real
+    # file, so a Windows-style path is not a path on Linux/macOS (its "name" keeps the backslashes).
+    ref = str(Path("tmp") / "cut26_keyframe.jpg")
+    asyncio.run(prov._upload_ref_files(page, _ZeroBtn(), [ref]))
     assert page.uploaded is True
 
 

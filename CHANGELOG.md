@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Frame-boundary check (`vf subtitle check --fps 24`)**: flags any start or end more than a millisecond off a frame at the given rate (also `fps` in `params.lint`), the check that pairs with `convert --snap-fps`; verified on 16,000 snapped cues across 23.976 to 60 fps. Off by default. 1 test.
+- **Frame-accurate timing (`vf subtitle convert --snap-fps`)**: moves every start and end to the nearest frame at 24, 25, 23.976 or any rate up to 240 (new `snap_cues`), keeping at least one frame per cue, for delivery specs that want subtitle changes on frame boundaries. Run `check` after, since two cues inside one frame can end up touching. 1 test.
+- **Minimum gap between cues**: `vf subtitle check --min-gap 0.083` (and `min_gap` in `params.lint`) flags cues that start too soon after the previous one ends, as delivery specs ask for (often 2 frames); `vf subtitle fix --min-gap` and `params.fix: {min_gap: ...}` trim them. Off by default, so existing checks are unchanged. Reading speed is compared after rounding, so a 0.05 s single-letter cue no longer reads as 20.0000001 columns/s. 2 tests.
+- **`vf subtitle convert --plain`**: drops `<i>`/`<font>` tags, `{\...}` overrides and title/top positions (new `plain_cues`) for platforms that show tags as text or reject positioned SRT. 1 test.
+- **`vf subtitle check --video FOLDER`**: matches each subtitle file to the video whose name it starts with (`ep1.ko.srt` -> `ep1.mp4`, never `ep10.mp4`), measures each video once, and reports files with no matching video. 1 test.
+- **Folder `sync` and `retime`**: `vf subtitle sync FOLDER --at ... --out-dir DIR` and `retime FOLDER --out-dir DIR` apply the same fix to every subtitle file under a folder (e.g. all languages of one film), keeping names and subfolders; legacy `.ssa` files are written back as `.ass` here and in `fix --out-dir`. 1 test.
+- **Subtitle delivery checklist (`docs/SUBTITLE_DELIVERY.md`)**: one start-to-finish path (time, check/fix, translate in a spreadsheet, check against the picture, burn/merge/mux/WebVTT, CI), linked from the README; `tests/test_subtitle_delivery.py` walks through it with the real CLI so the page keeps working. 2 tests.
+- **`vf subtitle fix` on folders**: `fix FOLDER --in-place` fixes every `.srt`/`.vtt` under a folder (each with its own `.bak`, `.ass` skipped), and `fix FOLDER --out-dir DIR` writes fixed copies keeping names and subfolders; changes are prefixed with the file they belong to. 1 test.
+- **Folder conversion and translation checks**: `vf subtitle convert FOLDER --to vtt [--out-dir DIR]` converts every subtitle file under a folder (keeping subfolders, skipping files already in that format), and `--to` also names the format for a single file; `vf subtitle check SHEET --column translation` checks whether a translation reads in the original timing. 2 tests.
+- **`vf subtitle stats` for folders, README refresh**: `stats` takes folders like `check` and adds a total line (a `total` entry in JSON) for more than one file; the README's subtitle section now shows `check`, `mux`, sheets and the offline example. 1 test.
+- **`vf subtitle fix --in-place` and folder checks**: `fix --in-place` overwrites an `.srt`/`.vtt` and keeps `<file>.bak` (writes nothing when no cue changes; `.ass` is refused so its own styles survive); `vf subtitle check FOLDER` checks every `.srt`/`.ass`/`.vtt` under it; `docs/SUBTITLES.md` has a ready-to-copy GitHub Actions workflow that annotates pull requests. 2 tests.
+- **`video.subtitle` `params.fix` and line-precise annotations**: `fix: true` (or `{gap, min_duration, max_cps}`) runs `fix_cues` on each language before lint and burn; `vf subtitle check --format github|json` now names the cue's line (timing line in .srt/.vtt, `Dialogue:` line in .ass), only when the file's cue lines match the parsed cues one to one. 5 tests.
+- **`vf subtitle fix` and machine-readable checks**: `fix_cues` / `vf subtitle fix` trims cues that run into the next one and holds flash or too-fast cues longer where there's room, never moving a start time, and prints each change plus whatever `check` would still report. `vf subtitle check --format json` prints one report (file, cue, start, message) and `--format github` prints GitHub Actions error annotations. 4 tests.
+- **Translation columns in dialogue sheets**: `vf subtitle sheet --translate` adds an empty `translation` column and `--with FILE` fills it from a second language (the cue that overlaps each row longest) for side-by-side review; `vf subtitle build --column translation` and the step's `params.sheet_column` / `sheet_column_top` build from any column, so one sheet can feed both languages of a dual or soft-track step. Every `vf subtitle` command now reads `.csv`/`.tsv` sheets (`read_subtitles`), so `vf subtitle check film.csv` lints a sheet before building; `mux` keeps a sheet's location titles as ASS in MKV. 6 tests.
+- **Translator round trip (`vf subtitle sheet`)**: exports an `.srt`/`.ass`/`.vtt` as a CSV/TSV dialogue sheet (`start`, `hold`, `kind`, `text`; UTF-8 with BOM for Excel) that `vf subtitle build` turns back into the same cues, so a translator can work in a spreadsheet and keep the timing. Text that a spreadsheet would run as a formula gets a leading `'`, which the sheet reader removes. 3 tests.
+- **Dual-language lint names the language**: with `inputs.subtitles_top`/`params.script_top`, `params.lint` checks each language on its own and labels problems with `params.lang`/`lang_top` (or bottom/top), so cue numbers match that language's script. 2 tests.
+- **Dialogue sheets and literal `#`/`@` lines**: `vf subtitle build` and the `video.subtitle` step (`inputs.subtitles`) read a `.csv`/`.tsv` sheet with a `text` column and optional `start`, `hold` and `kind` (`line`/`title`) columns, ignoring the rest (e.g. `speaker`, `notes`), so writers can keep dialogue in a spreadsheet; errors name the sheet row. Scripts can show a line that starts with `#` or `@` by writing `\#` / `\@`. A missing subtitle file in a step now fails before FFmpeg as `PRE_SUBMIT`. 15 tests.
+- **Soft dual-language example (`examples/hello_soft_subtitles.yaml`)**: Korean and English subtitles as selectable MKV tracks, FFmpeg only (no libass); validated in CI with the other examples and run end to end in tests.
 - **No-Login Offline Demo (`examples/hello_offline.yaml`)**:
   - Renders an 8-second 1280x720 MP4 with 48 kHz stereo audio end to end using only FFmpeg and Pillow: no browser logins, no cloud credits, no GPU and no network. Run it with `vf --workspace ./local/hello run examples/hello_offline.yaml`.
   - New built-in local step types `image.synthetic` (`local:pillow-synth`, text-free gradient cards) and `video.synthetic` (`local:ffmpeg-synth`, allowlisted lavfi test patterns with an optional sine tone), registered in both `cloud_first_routing` and `local_first_routing`. All parameters are validated before they reach FFmpeg and fail as `PRE_SUBMIT` with `charged="no"`.
@@ -130,7 +148,68 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`vf subtitle convert --lint`**: same guard as `build --lint`, writes nothing when the converted
   subtitles fail the `vf subtitle check` limits. 1 test.
 
+- **`vf validate`**: checks one or more manifests (fields, step types, models, routing,
+  dependencies, character-sheet rule) and lists every problem at once, without writing anything to
+  the workspace; exits 1 for CI. `vf plan` / `vf run` now also show dependency and cycle errors as a
+  one-line error. Example manifests start with a `yaml-language-server` line pointing editors at
+  the published schema. 9 tests.
+
+- **Docs and examples stay in step with the CLI**: a new test scans the README, CONTRIBUTING,
+  `docs/` and example READMEs for `vf ...` calls and fails on an unknown command, subcommand or
+  option; CI now runs `vf validate examples/*.yaml` on every OS. 11 tests.
+
+- **Script `@pause` and `@hold`, `vf validate --json`**: subtitle scripts gain `@pause <seconds>`
+  (a silent gap before the next line) and `@hold <seconds>` (show the next line for exactly that
+  long), with line-numbered errors; `vf validate --json` prints one result per manifest (path, ok,
+  name, step count, problems). 9 tests.
+
+- **`vf subtitle sync` and `vf subtitle retime`**: `sync` shifts subtitles with one
+  `--at NOW=SHOULD` point or fixes drift with two (a linear time map, e.g. 25 vs 23.976 fps,
+  limited to x0.5 to x2); `retime` keeps every start and resets each end by reading speed after a
+  translation, never overlapping the next subtitle. New `parse_time()`, `stretch_cues()` and
+  `retime_cues()`. 10 tests.
+
+- **Dual-language subtitles and `vf subtitle stats`**: `vf subtitle merge PRIMARY SECONDARY`
+  makes one file with the second language top-centre (a `Top` ASS style at 85% size, or the
+  `{\an8}` tag in SRT, which `parse_srt` now reads back as `Top`); `vf subtitle stats [--json]`
+  shows cue count, span, on-screen time, reading speed, fastest cues and widest line. New
+  `merge_dual()` and `subtitle_stats()`. 4 tests.
+
+- **Two-language `video.subtitle` steps and `vf subtitle preview`**: a `video.subtitle` step takes
+  a second language (`inputs.subtitles_top` or `params.script_top`) and burns it top-centre;
+  `vf subtitle preview VIDEO SUBS [--at] [--out]` renders one PNG frame with the subtitles burned
+  in (default: the middle of the first subtitle) to check font and position before a full burn.
+  New `preview_frame()`. 6 tests.
+
+- **WebVTT (`.vtt`) support**: `read_subtitles` / `write_subtitles` and every `vf subtitle`
+  command read and write WebVTT (`to_vtt`, `parse_vtt`); titles and second-language lines map to
+  cue settings (`line:0 position:4% align:start` / `line:0`), `&`, `<`, `>` are escaped, and NOTE,
+  STYLE, REGION blocks, cue ids and inline tags are handled on input. `vf subtitle build --format
+  vtt` and `video.subtitle` inputs accept it too. 3 tests.
+
+- **Soft subtitles: `vf subtitle mux` and `vf subtitle extract`**: `mux` adds `.srt`/`.ass`/`.vtt`
+  files as selectable tracks with language tags (two-letter codes mapped to ISO 639-2) without
+  re-encoding, first track default, ASS kept in MKV and `mov_text` in MP4/MOV; `extract` lists
+  tracks or writes one back out as `.srt`/`.ass`/`.vtt`. New `mux_subtitles()`,
+  `extract_subtitles()`, `subtitle_tracks()`, `iso639_2()`. 3 tests.
+
+- **Soft-subtitle steps and end-of-video check**: a `video.subtitle` step with `params.mode: soft`
+  (`params.lang`, `params.lang_top`) adds selectable MKV tracks with ASS styling instead of
+  burning; `vf subtitle check --video` flags cues that start or end after the video does. New
+  `video_duration()`. 6 tests.
+
 ### Changed & Fixed
+- **Clearer `video.subtitle` parameter errors and regional language tags**: timing parameters (`start`, `title_duration`, `cps`, `min_duration`, `max_duration`, `gap`, `max_width`, `max_lines`) are checked before anything runs, so `cps: true` no longer passes as 1 and `gap: "0.1"` says what's wrong instead of a raw Python error; soft tracks, `vf subtitle mux` and file-name guessing accept tags like `pt-BR`, `zh-Hant` or `zh_TW` (stored as `por`, `zho`, since the containers hold only the language). 8 tests.
+- **Faster on long files**: `vf subtitle sheet --with` matched every row against every cue of the other language (about 2 s for 5,000 cues, minutes for a season); it now uses a sorted index (0.1 s for 50,000), checked against the old result on random inputs. `check --video FOLDER` walks the video folder once instead of once per subtitle file. 1 test.
+- **Formatting tags no longer count as text**: SRT `<i>`/`<b>`/`<u>`/`<s>`/`<font>` tags and ASS `{\...}` overrides are ignored when measuring line width, wrapping and reading speed (`text_width`, new `visible_text`), so `<i>Hello</i>` no longer reads as 12 columns and gets flagged by `check`. 1 test.
+- **Stricter times in scripts, sheets and `--at`**: times must be plain `12.5`, `1:02.5` or `0:01:02.5` under 100 hours (what SRT can hold); scientific notation (`@hold 1e9` used to make a 31-year cue), fractional minutes (`1.5:30`) and out-of-range minutes are refused with the line or row. A randomized hostile-input test confirmed every parser fails only with `SubtitleError`. 14 tests.
+- **Sheet round trips are exact (found by a randomized round-trip test)**: location titles are timed to the millisecond like every other cue (a title's end could come out as 7.311999… seconds), and a text that already starts with the `'` formula guard (e.g. `'=` or `''-`) keeps it through `vf subtitle sheet` and back. 1 test.
+- **ffprobe calls take absolute paths; safe `extract` file names**: `subtitle_tracks`, `video_duration`, the container start-time probe and `probe_video_size` pass ffprobe the resolved path, so a relative file name that starts with `-` is never read as an option; `vf subtitle extract` without `--out` uses the track's language in the file name only when it looks like a language tag (else `und`), instead of crashing on a tag such as `a/b` taken from the video. 2 tests.
+- **`vf subtitle retime` with two cues that start together**: two dialogue cues at the same start (two speakers shown at once) made `retime_cues` produce a zero-length cue and stop with an error; a cue's end is now bounded only by the next cue that starts later. 1 test.
+- **Review pass over the subtitle work**: `zip()` calls that pair tracks with languages and cues with new end times are now `strict=True`, so a length mismatch fails loudly; module and command-group docstrings describe the full `vf subtitle` toolset; `docs/ARCHITECTURE.md` gains a section on how the subtitle modules are layered.
+- **Assembled cuts no longer grow extra silence after still images**: `assemble_video` gave each still image a silent track from the endless `anullsrc` and relied on `-shortest`, which can overshoot while libx264 still buffers frames (Windows CI saw the 8 s offline demo come out at 9.5 s). The normalize step now cuts silent clips with an explicit `-t` whenever the clip length is known. 1 test.
+- **Fix red CI on `main` (Ubuntu only) after 5a900d5**: `test_upload_ref_files_detects_filename_remove_button` passed a Windows path, which is not a path on Linux/macOS, so the Gemini Web upload file name never matched; the test now uses a native path. `docs/CLI.md` regenerated with the indentation-free renderer.
+- **Fix red CI on `main` after #9**: `docs/CLI.md` freshness test failed on Python 3.11 and 3.12 because those versions keep docstring indentation in click's help text (3.13 strips it); the generator now runs `inspect.cleandoc`, so the page is identical on every supported Python. Lint limits that are NaN or infinite are rejected with a clear error (review note on #9) instead of slipping past the check or raising `OverflowError`. 7 tests.
 - **Clear manifest errors**: an unknown step type now fails with the step name and the closest known type ("Unknown step type 'video.subtitel' in step 'a'. Did you mean 'video.subtitle'?") instead of "No active model found", plugin step types count as known, and `vf plan` / `vf run` show manifest and routing mistakes as a one-line error before anything runs instead of a traceback. 4 tests.
 - **Review follow-ups from the 2026-12-19 sprint PR**: `build_orchestrator` now runs plugin discovery once and hands the filtered result to the provider factory, so a plugin dropped for clashing models can't be built for any account; the `video.subtitle` step checks `font_size` and `crf` before FFmpeg runs, so a non-integer YAML value fails as `PRE_SUBMIT` instead of a raw `ValueError`. 5 tests.
 - **Google Flow Image UI Compatibility**: Bumped minimum dependency floor to `gflow-cli>=0.114.0,<0.200` and `click>=8.2.0` (fixing Google Flow's Image Settings aspect-dropdown selector drift) and widened `playwright>=1.61.0,<2.0.0` in `pyproject.toml`.

@@ -1,4 +1,4 @@
-"""Multi-language subtitle engine: cue model, SRT/ASS read & write, wrapping and auto-timing.
+"""Multi-language subtitle engine: cue model, SRT/ASS/WebVTT/sheet I/O, wrapping, timing and lint.
 
 Pure Python and offline. Width-aware wrapping counts East Asian wide/fullwidth characters as two
 columns so Korean, Japanese and Chinese lines wrap at the same visual width as Latin text. Chinese
@@ -11,15 +11,20 @@ SRT (which has no styling) writes them as plain cues.
 
 from __future__ import annotations
 
+import bisect
+import csv
+import io
 import math
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 DEFAULT_STYLE = "Default"
 TITLE_STYLE = "Title"
+TOP_STYLE = "Top"  # second language of a dual-language file, top-centre
 
 # Reading-speed default, in half-width columns per second (a wide CJK character counts as two).
 DEFAULT_CPS = 17.0
@@ -58,8 +63,8 @@ class Cue:
 
 
 def location_title(text: str, start: float, duration: float = 3.0) -> Cue:
-    """Build a location/caption title cue (rendered top-left in ASS)."""
-    return Cue(start=start, end=start + duration, text=text, style=TITLE_STYLE)
+    """Build a location/caption title cue (rendered top-left in ASS), timed to the millisecond."""
+    return Cue(start=round(start, 3), end=round(start + duration, 3), text=text, style=TITLE_STYLE)
 
 
 # --------------------------------------------------------------------------------------------
@@ -82,10 +87,34 @@ def _is_hangul(ch: str) -> bool:
     )
 
 
+# Formatting that players hide: SRT's <i>/<b>/<u>/<s>/<font ...> tags and ASS override blocks {\...}.
+_MARKUP = re.compile(r"</?(?:i|b|u|s|font)(?:\s[^<>]*)?>|\{\\[^{}]*\}", re.IGNORECASE)
+
+
+def visible_text(text: str) -> str:
+    """``text`` without formatting tags, as a viewer reads it."""
+    return _MARKUP.sub("", text)
+
+
+
+def plain_cues(cues: Iterable[Cue]) -> list[Cue]:
+    """Cues without styling, for players or platforms that show tags as text or reject them:
+    formatting tags are removed and every cue gets the default style (bottom-centre).
+
+    A cue left with no visible text is dropped.
+    """
+    out = []
+    for cue in cues:
+        text = "\n".join(line.strip() for line in visible_text(cue.text).splitlines() if line.strip())
+        if text:
+            out.append(replace(cue, text=text, style=DEFAULT_STYLE))
+    return out
+
+
 def text_width(text: str) -> int:
-    """Display width in half-width columns (wide/fullwidth characters count as 2)."""
+    """Display width in half-width columns (wide/fullwidth characters count as 2; tags count 0)."""
     width = 0
-    for ch in text:
+    for ch in visible_text(text):
         if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
             continue
         width += 2 if _is_wide(ch) else 1
@@ -185,7 +214,7 @@ def wrap_text(
 
 
 def _reading_units(text: str) -> int:
-    return text_width(re.sub(r"\s+", "", text))
+    return text_width(re.sub(r"\s+", "", visible_text(text)))
 
 
 def auto_time(
@@ -232,21 +261,25 @@ def auto_time(
 _DIRECTIVE = re.compile(r"^@(?P<name>[a-z]+)(?:\((?P<arg>[^)]*)\))?(?:\s+(?P<rest>.*))?$")
 
 
+_CLOCK = re.compile(r"^(?:(\d+):)?(?:(\d+):)?(\d+(?:\.\d+)?)$")
+MAX_TIME = 360_000.0  # 100 hours: the most SRT (99:59:59,999) and the other formats can hold
+
+
 def _parse_clock(value: str, line_no: int) -> float:
-    """``12.5``, ``1:02.5`` or ``0:01:02.5`` -> seconds."""
-    parts = value.strip().split(":")
-    try:
-        if not 1 <= len(parts) <= 3 or any(p.strip() == "" for p in parts):
-            raise ValueError
-        nums = [float(p) for p in parts]
-    except ValueError:
-        raise SubtitleError(f"Line {line_no}: invalid time {value!r} (use 12.5, 1:02.5 or 0:01:02.5)") from None
-    if any(not math.isfinite(n) or n < 0 for n in nums) or any(n >= 60 for n in nums[1:]):
+    """``12.5``, ``1:02.5`` or ``0:01:02.5`` -> seconds (plain digits only, under 100 hours)."""
+    match = _CLOCK.match(value.strip())
+    if not match:
+        raise SubtitleError(f"Line {line_no}: invalid time {value!r} (use 12.5, 1:02.5 or 0:01:02.5)")
+    first, second, last = match.groups()
+    # "1:02.5" is minutes:seconds and "0:01:02.5" hours:minutes:seconds.
+    hours, minutes = (first, second) if second is not None else (None, first)
+    seconds = float(last)
+    if (minutes is not None or hours is not None) and seconds >= 60 or hours is not None and int(minutes) >= 60:
         raise SubtitleError(f"Line {line_no}: invalid time {value!r}")
-    seconds = 0.0
-    for n in nums:
-        seconds = seconds * 60 + n
-    return round(seconds, 3)
+    total = (int(hours or 0) * 60 + int(minutes or 0)) * 60 + seconds
+    if total >= MAX_TIME:
+        raise SubtitleError(f"Line {line_no}: time {value!r} is 100 hours or more")
+    return round(total, 3)
 
 
 def parse_script(
@@ -266,6 +299,12 @@ def parse_script(
     - ``@title Seoul, 2049`` shows a top-left location title from the current time for
       ``title_duration`` seconds; ``@title(4) Seoul`` shows it for 4 seconds. Titles overlay the
       dialogue and do not move the time cursor.
+    - ``@pause 1.5`` leaves 1.5 s of silence (no subtitle) before the next line.
+    - ``@hold 4`` shows the next line for exactly 4 s instead of its reading time (each cue, if
+      the line is long enough to split).
+
+    A line that should start with ``#`` or ``@`` as text is written with a backslash in front:
+    ``\\#1 in the charts`` or ``\\@home``.
     """
     gap = float(timing.get("gap", 0.12))
     if title_duration <= 0 or not math.isfinite(title_duration):
@@ -274,32 +313,55 @@ def parse_script(
     cursor = float(start)
     floor = 0.0  # earliest allowed @at: end of the last dialogue cue
     pending: list[str] = []
+    hold: float | None = None  # set by @hold: exact on-screen time for the next line's cues
 
-    def flush() -> None:
+    def add(lines: list[str], **overrides: float) -> None:
         nonlocal cursor, floor
-        if not pending:
-            return
-        timed = auto_time(pending, start=cursor, **timing)  # type: ignore[arg-type]
+        timed = auto_time(lines, start=cursor, **{**timing, **overrides})  # type: ignore[arg-type]
         cues.extend(timed)
-        pending.clear()
         if timed:
             floor = timed[-1].end
             cursor = round(floor + gap, 3)
 
+    def flush() -> None:
+        if pending:
+            add(list(pending))
+            pending.clear()
+
     text = text.lstrip("\ufeff")
     for line_no, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        if not line or line.startswith("#"):
+        escaped = len(line) > 1 and line[0] == "\\" and line[1] in "#@\\"
+        if escaped:
+            line = line[1:]  # "\#1 hit" and "\@home" are subtitle text, not a comment or directive
+        elif not line or line.startswith("#"):
             continue
-        if not line.startswith("@"):
-            pending.append(line)
+        if escaped or not line.startswith("@"):
+            if hold is None:
+                pending.append(line)
+            else:
+                flush()
+                add([line], min_duration=hold, max_duration=hold)
+                hold = None
             continue
         match = _DIRECTIVE.match(line)
-        if not match or match.group("name") not in ("at", "title"):
-            raise SubtitleError(f"Line {line_no}: unknown directive {line.split()[0]!r} (use @at or @title)")
+        if not match or match.group("name") not in ("at", "title", "pause", "hold"):
+            raise SubtitleError(
+                f"Line {line_no}: unknown directive {line.split()[0]!r} (use @at, @pause, @hold or @title)"
+            )
         flush()
         name, arg, rest = match.group("name"), match.group("arg"), (match.group("rest") or "").strip()
-        if name == "at":
+        if name in ("pause", "hold"):
+            if arg is not None or not rest:
+                raise SubtitleError(f"Line {line_no}: use '@{name} <seconds>', e.g. '@{name} 1.5'")
+            seconds = _parse_clock(rest, line_no)
+            if seconds <= 0:
+                raise SubtitleError(f"Line {line_no}: @{name} needs a positive time")
+            if name == "pause":
+                cursor = round(cursor + seconds, 3)
+            else:
+                hold = seconds
+        elif name == "at":
             if arg is not None or not rest:
                 raise SubtitleError(f"Line {line_no}: use '@at <time>', e.g. '@at 12.5'")
             target = _parse_clock(rest, line_no)
@@ -316,7 +378,175 @@ def parse_script(
                 raise SubtitleError(f"Line {line_no}: title duration must be > 0")
             cues.append(location_title(rest, cursor, duration))
     flush()
+    if hold is not None:
+        raise SubtitleError("@hold must be followed by a subtitle line")
     return cues
+
+
+
+SHEET_SUFFIXES = {".csv": ",", ".tsv": "\t"}
+_SHEET_KINDS = ("line", "title")
+_LINE_REF = re.compile(r"^Line (\d+)")
+
+
+def sheet_to_script(text: str, delimiter: str = ",", column: str = "text") -> tuple[str, dict[int, int]]:
+    """Turn a dialogue sheet (CSV/TSV with a header row) into script text for :func:`parse_script`.
+
+    Columns, matched case-insensitively: ``text`` (required), ``start`` (jump to that time, like
+    ``@at``), ``hold`` (seconds on screen, like ``@hold``; for a title, its duration) and ``kind``
+    (``line`` or ``title``). Other columns, such as ``speaker`` or ``notes``, are ignored, so a
+    writer's sheet works as is. Blank rows are skipped. Returns the script and a map from script
+    line number to sheet row number (the header is row 1), for error messages.
+
+    ``column`` picks another column for the subtitle text, e.g. ``translation`` in a sheet from
+    ``vf subtitle sheet --translate``; ``start``, ``hold`` and ``kind`` still apply.
+    """
+    column = column.strip().lower()
+    if not column or column in ("start", "hold", "kind"):
+        raise SubtitleError(f"the text column can't be {column!r}")
+    rows = csv.reader(io.StringIO(text.lstrip("\ufeff"), newline=""), delimiter=delimiter)
+    header = next(rows, None)
+    if header is None:
+        raise SubtitleError(f"the sheet is empty; it needs a header row with a {column!r} column")
+    names = [h.strip().lower() for h in header]
+    if column not in names:
+        found = ", ".join(h for h in names if h) or "none"
+        raise SubtitleError(f"the sheet needs a {column!r} column (found: {found})")
+    col = {name: names.index(name) for name in ("start", "hold", "kind") if name in names}
+    col["text"] = names.index(column)
+
+    lines: list[str] = []
+    row_of: dict[int, int] = {}
+
+    def emit(line: str, row: int) -> None:
+        lines.append(line)
+        row_of[len(lines)] = row
+
+    for row_no, row in enumerate(rows, start=2):
+        cells = {name: (row[i].strip() if i < len(row) else "") for name, i in col.items()}
+        body = " ".join(cells["text"].split())  # one subtitle per row; the line breaker re-wraps it
+        if body.startswith("'") and _needs_guard(body[1:]):
+            body = body[1:]  # formula guard written by cues_to_sheet (and by hand in spreadsheets)
+        if not any(cell.strip() for cell in row):
+            continue
+        if not body:
+            raise SubtitleError(f"Row {row_no}: the {column} cell is empty")
+        kind = (cells.get("kind") or "line").lower()
+        if kind not in _SHEET_KINDS:
+            raise SubtitleError(f"Row {row_no}: kind must be 'line' or 'title', not {cells['kind']!r}")
+        for key in ("start", "hold"):
+            if cells.get(key):
+                try:
+                    seconds = parse_time(cells[key])
+                except SubtitleError as exc:
+                    raise SubtitleError(f"Row {row_no}: {key}: {exc}") from None
+                cells[key] = f"{seconds:g}"
+        if cells.get("start"):
+            emit(f"@at {cells['start']}", row_no)
+        if kind == "title":
+            emit(f"@title({cells['hold']}) {body}" if cells.get("hold") else f"@title {body}", row_no)
+            continue
+        if cells.get("hold"):
+            emit(f"@hold {cells['hold']}", row_no)
+        emit("\\" + body if body[0] in "#@\\" else body, row_no)
+    return "\n".join(lines), row_of
+
+
+
+_FORMULA_START = tuple("=+-@\t\r")
+
+
+def _sheet_seconds(value: float) -> str:
+    text = f"{value:.3f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+class _OverlapIndex:
+    """Finds the cue that overlaps a time span the longest, in O(log n + k) per lookup."""
+
+    def __init__(self, cues: Iterable[Cue]) -> None:
+        self.cues = sorted(cues, key=lambda c: c.start)
+        self.starts = [c.start for c in self.cues]
+        self.longest = max((c.duration for c in self.cues), default=0.0)
+
+    def best(self, start: float, end: float) -> Cue | None:
+        best, best_overlap = None, 0.0
+        # Only cues starting before ``end`` and no earlier than the longest cue before ``start`` can overlap.
+        lo = bisect.bisect_left(self.starts, start - self.longest)
+        hi = bisect.bisect_left(self.starts, end)
+        for other in self.cues[lo:hi]:
+            overlap = min(end, other.end) - max(start, other.start)
+            if overlap > best_overlap:
+                best, best_overlap = other, overlap
+        return best
+
+
+def _best_match(cue: Cue, titles: _OverlapIndex, lines: _OverlapIndex) -> str:
+    """Text of the cue of the same kind (title or not) that overlaps ``cue`` the longest."""
+    match = (titles if cue.style == TITLE_STYLE else lines).best(cue.start, cue.end)
+    return match.text if match is not None else ""
+
+
+def _needs_guard(text: str) -> bool:
+    """True for text a spreadsheet would run as a formula, or that starts with such a guard ('=...)."""
+    stripped = text.lstrip("'")
+    return stripped.startswith(_FORMULA_START)
+
+
+def _sheet_text(text: str) -> str:
+    text = " ".join(text.split())
+    return "'" + text if _needs_guard(text) else text
+
+
+def cues_to_sheet(
+    cues: Iterable[Cue],
+    delimiter: str = ",",
+    *,
+    translate: bool = False,
+    translation: Iterable[Cue] | None = None,
+) -> str:
+    """A dialogue sheet (``start``, ``hold``, ``kind``, ``text``) that :func:`parse_sheet` reads back.
+
+    Every row keeps its exact start and on-screen time; line breaks inside a cue become spaces
+    (the builder re-wraps them). A text that a spreadsheet would run as a formula (starting with
+    ``=``, ``+``, ``-`` or ``@``) is written with a leading ``'``, which :func:`sheet_to_script`
+    removes. Second-language (top) cues can't be expressed in a sheet; export each language alone.
+
+    ``translate`` adds an empty ``translation`` column for a translator to fill in; giving
+    ``translation`` cues fills it with the text of the cue that overlaps each row the longest, so
+    two languages can be reviewed side by side. Build the translated subtitles with
+    ``parse_sheet(..., column="translation")``.
+    """
+    rows = sorted(cues, key=lambda c: (c.start, c.style != TITLE_STYLE, c.end))
+    if any(c.style == TOP_STYLE for c in rows):
+        raise SubtitleError("the file has second-language (top) cues; export each language on its own")
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=delimiter, lineterminator="\n")
+    others = [c for c in translation or () if c.style != TOP_STYLE]
+    titles = _OverlapIndex(c for c in others if c.style == TITLE_STYLE)
+    lines = _OverlapIndex(c for c in others if c.style != TITLE_STYLE)
+    extra = translate or translation is not None
+    writer.writerow(["start", "hold", "kind", "text", *(["translation"] if extra else [])])
+    for cue in rows:
+        kind = "title" if cue.style == TITLE_STYLE else "line"
+        row = [_sheet_seconds(cue.start), _sheet_seconds(cue.duration), kind, _sheet_text(cue.text)]
+        if extra:
+            row.append(_sheet_text(_best_match(cue, titles, lines)) if others else "")
+        writer.writerow(row)
+    return buf.getvalue()
+
+
+def parse_sheet(text: str, delimiter: str = ",", column: str = "text", **options: Any) -> list[Cue]:
+    """Timed cues from a dialogue sheet (see :func:`sheet_to_script`); errors name the sheet row."""
+    script, row_of = sheet_to_script(text, delimiter, column)
+    try:
+        return parse_script(script, **options)
+    except SubtitleError as exc:
+        message = str(exc)
+        match = _LINE_REF.match(message)
+        if match and int(match.group(1)) in row_of:
+            raise SubtitleError(f"Row {row_of[int(match.group(1))]}{message[match.end():]}") from None
+        raise
 
 
 def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:
@@ -331,7 +561,137 @@ def shift_cues(cues: Iterable[Cue], offset: float) -> list[Cue]:
     return shifted
 
 
-LINT_DEFAULTS: dict[str, float] = {"max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7}
+
+def snap_cues(cues: Iterable[Cue], fps: float) -> list[Cue]:
+    """Move every start and end to the nearest frame boundary at ``fps`` (e.g. 24, 25, 23.976).
+
+    Delivery specs often want subtitle changes on frame boundaries. A cue never collapses: if both
+    ends land on the same frame, it keeps one frame. Times are rounded to the millisecond after.
+    """
+    if isinstance(fps, bool) or not math.isfinite(fps) or not 1 <= fps <= 240:
+        raise SubtitleError("fps must be a number from 1 to 240, e.g. 24, 25 or 23.976")
+    out = []
+    for cue in cues:
+        first = round(cue.start * fps)
+        last = max(round(cue.end * fps), first + 1)
+        out.append(replace(cue, start=round(first / fps, 3), end=round(last / fps, 3)))
+    return out
+
+
+def parse_time(value: str) -> float:
+    """``12.5``, ``1:02.5`` or ``0:01:02.5`` -> seconds (also accepts SRT ``00:01:02,500``)."""
+    text = value.strip().replace(",", ".")
+    try:
+        return _parse_clock(text, 0)
+    except SubtitleError:
+        raise SubtitleError(f"invalid time {value!r} (use 12.5, 1:02.5 or 0:01:02.5)") from None
+
+
+def stretch_cues(cues: Iterable[Cue], first: tuple[float, float], second: tuple[float, float]) -> list[Cue]:
+    """Re-map cue times linearly so ``first[0] -> first[1]`` and ``second[0] -> second[1]``.
+
+    Fixes subtitles that drift against a video (a different frame rate or an edit that changed
+    the pace): pick one line near the start and one near the end, and give where each subtitle
+    is now and where it should be. Cues pushed before 0 are clipped or dropped like
+    :func:`shift_cues`.
+    """
+    (a_old, a_new), (b_old, b_new) = first, second
+    values = (a_old, a_new, b_old, b_new)
+    if not all(math.isfinite(v) for v in values):
+        raise SubtitleError("sync points must be finite times")
+    if b_old == a_old:
+        raise SubtitleError("the two sync points need different source times")
+    scale = (b_new - a_new) / (b_old - a_old)
+    if scale <= 0:
+        raise SubtitleError("the sync points would reverse the subtitle order")
+    if not 0.5 <= scale <= 2.0:
+        raise SubtitleError(f"the sync points change the speed by x{scale:.3f}; check them (allowed x0.5 to x2)")
+    out: list[Cue] = []
+    for cue in cues:
+        start = max(0.0, round(a_new + (cue.start - a_old) * scale, 3))
+        end = round(a_new + (cue.end - a_old) * scale, 3)
+        if end > start:
+            out.append(replace(cue, start=start, end=end))
+    return out
+
+
+def retime_cues(
+    cues: Iterable[Cue],
+    *,
+    cps: float = DEFAULT_CPS,
+    min_duration: float = 1.0,
+    max_duration: float = 7.0,
+    gap: float = 0.12,
+) -> list[Cue]:
+    """Keep every cue's start (its sync point) and reset its end by reading speed.
+
+    Useful after translating: the new text may need more or less time than the original. An end
+    never runs into the next cue of the same style (it stops ``gap`` seconds before it), and
+    location titles keep their timing.
+    """
+    for name, val in (("cps", cps), ("min_duration", min_duration), ("max_duration", max_duration)):
+        if not math.isfinite(val) or val <= 0:
+            raise SubtitleError(f"{name} must be a positive number")
+    if not math.isfinite(gap) or gap < 0 or min_duration > max_duration:
+        raise SubtitleError("gap must be 0 or more and min_duration at most max_duration")
+    ordered = sorted(cues, key=lambda c: (c.start, c.end))
+    out: list[Cue] = []
+    for i, cue in enumerate(ordered):
+        if cue.style == "Title":
+            out.append(cue)
+            continue
+        want = min(max_duration, max(min_duration, _reading_units(cue.text) / cps))
+        end = cue.start + want
+        # The next cue of this style that starts later; one that starts at the same moment (two
+        # speakers shown at once) can't bound this cue's end.
+        nxt = next((c for c in ordered[i + 1 :] if c.style == cue.style and c.start > cue.start), None)
+        if nxt is not None:
+            end = min(end, nxt.start - gap)
+        end = round(end, 3)
+        if end <= cue.start:  # the next cue starts too soon to fit a gap: keep the original end
+            end = min(cue.end, nxt.start) if nxt is not None else cue.end
+        out.append(replace(cue, end=end))
+    return out
+
+
+def merge_dual(primary: Iterable[Cue], secondary: Iterable[Cue]) -> list[Cue]:
+    """One dual-language track: ``primary`` stays at the bottom, ``secondary`` goes top-centre.
+
+    Location titles come from ``primary`` only, so they aren't shown twice.
+    """
+    out = list(primary)
+    out += [replace(c, style=TOP_STYLE) for c in secondary if c.style != TITLE_STYLE]
+    return sorted(out, key=lambda c: (c.start, c.end, c.style))
+
+
+def subtitle_stats(cues: Sequence[Cue]) -> dict[str, object]:
+    """Numbers for a quick review: counts, span, on-screen time, reading speed and line width."""
+    dialogue = [c for c in cues if c.style != TITLE_STYLE]
+    speeds = sorted(
+        ((round(_reading_units(c.text) / c.duration, 1), i) for i, c in enumerate(cues, start=1) if c.style != TITLE_STYLE),
+        reverse=True,
+    )
+    widths = [text_width(line.strip()) for c in dialogue for line in c.text.splitlines() if line.strip()]
+    return {
+        "cues": len(cues),
+        "titles": len(cues) - len(dialogue),
+        "styles": sorted({c.style for c in cues}),
+        "first_start": min((c.start for c in cues), default=None),
+        "last_end": max((c.end for c in cues), default=None),
+        "on_screen_s": round(sum(c.duration for c in dialogue), 3),
+        "mean_cps": round(sum(s for s, _ in speeds) / len(speeds), 1) if speeds else None,
+        "max_cps": speeds[0][0] if speeds else None,
+        "fastest_cues": [i for _, i in speeds[:3]],
+        "widest_line": max(widths, default=0),
+        "max_lines": max((len([ln for ln in c.text.splitlines() if ln.strip()]) for c in dialogue), default=0),
+    }
+
+
+LINT_DEFAULTS: dict[str, float] = {
+    "max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7,
+    "min_gap": 0,  # off by default; delivery specs often ask for 2 frames (0.083 s at 24 fps)
+    "fps": 0,  # off by default; when set, every start and end must sit on a frame boundary
+}
 
 
 def lint_cues(cues: Sequence[Cue], **limits: float | None) -> list[str]:
@@ -341,18 +701,85 @@ def lint_cues(cues: Sequence[Cue], **limits: float | None) -> list[str]:
         raise SubtitleError(f"unknown lint limit(s): {', '.join(sorted(unknown))}")
     merged = {**LINT_DEFAULTS, **limits}
     for key, val in merged.items():
-        if (
-            val is not None
-            and (isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val) or val < 0)
+        if val is not None and (
+            isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val) or val < 0
         ):
-            raise SubtitleError(f"lint limit {key} must be a number of 0 or more")
+            raise SubtitleError(f"lint limit {key} must be a finite number of 0 or more")
     return validate_cues(
         cues,
         max_cps=merged["max_cps"] or None,
         max_width=int(merged["max_width"]) if merged["max_width"] else None,
         max_lines=int(merged["max_lines"]) if merged["max_lines"] else None,
         min_duration=merged["min_duration"] or None,
+        min_gap=merged["min_gap"] or None,
+        fps=merged["fps"] or None,
     )
+
+
+
+def fix_cues(
+    cues: Sequence[Cue],
+    *,
+    gap: float = 0.12,
+    min_duration: float | None = LINT_DEFAULTS["min_duration"],
+    max_cps: float | None = LINT_DEFAULTS["max_cps"],
+    min_gap: float | None = None,
+) -> tuple[list[Cue], list[str]]:
+    """Fix timing problems that :func:`lint_cues` reports, without moving any start time.
+
+    Within each style (dialogue, titles and the top language are separate): a cue that runs into
+    the next one ends ``gap`` seconds before it starts; a cue shown too briefly or read too fast
+    (``min_duration``, ``max_cps``) is held longer, as far as the next cue allows. With ``min_gap``,
+    a cue that ends less than that before the next one starts is trimmed to leave it. Starts, text
+    and order never change. Returns the fixed cues (same order as given) and one note per change,
+    numbered like :func:`validate_cues` (1-based, file order).
+    """
+    for name, value in (("gap", gap), ("min_duration", min_duration), ("max_cps", max_cps), ("min_gap", min_gap)):
+        if value is not None and (isinstance(value, bool) or not math.isfinite(value) or value < 0):
+            raise SubtitleError(f"{name} must be a finite number of 0 or more")
+    items = list(cues)
+    ends = [c.end for c in items]
+    notes: list[str] = []
+    by_style: dict[str, list[int]] = {}
+    for i, cue in enumerate(items):
+        by_style.setdefault(cue.style, []).append(i)
+    for indexes in by_style.values():
+        indexes.sort(key=lambda i: (items[i].start, i))
+        for pos, i in enumerate(indexes):
+            cue = items[i]
+            nxt = items[indexes[pos + 1]].start if pos + 1 < len(indexes) else None
+            limit = None if nxt is None else round(nxt - max(gap, min_gap or 0.0), 3)
+            end = ends[i]
+            if limit is not None and end > nxt:
+                if limit > cue.start:
+                    end = limit
+                    notes.append(f"Cue {i + 1}: ends at {end:.3f}s so it no longer overlaps the next cue")
+                else:
+                    notes.append(f"Cue {i + 1}: starts too close to the next cue to fix by trimming; left as is")
+            elif limit is not None and min_gap and round(nxt - end, 3) < min_gap:
+                if limit > cue.start:
+                    end = limit
+                    notes.append(f"Cue {i + 1}: ends at {end:.3f}s so at least {min_gap:g}s separate it from the next cue")
+                else:
+                    notes.append(f"Cue {i + 1}: too close to the next cue to leave a {min_gap:g}s gap; left as is")
+            want = 0.0
+            if min_duration:
+                want = min_duration
+            if max_cps:
+                want = max(want, _reading_units(cue.text) / max_cps)
+            if want and end - cue.start < want - 1e-9:
+                room = math.ceil((cue.start + want) * 1000) / 1000
+                while room - cue.start < want:  # float subtraction can land a hair short; lint must pass
+                    room = round(room + 0.001, 3)
+                target = room if limit is None else min(room, max(limit, end))
+                if target > end:
+                    notes.append(
+                        f"Cue {i + 1}: held to {target - cue.start:.2f}s (was {end - cue.start:.2f}s)"
+                        + ("" if target >= room else ", as long as the next cue allows")
+                    )
+                    end = target
+            ends[i] = end
+    return [replace(c, end=e) if e != c.end else c for c, e in zip(items, ends, strict=True)], notes
 
 
 def validate_cues(
@@ -362,12 +789,16 @@ def validate_cues(
     max_width: int | None = None,
     max_lines: int | None = None,
     min_duration: float | None = None,
+    min_gap: float | None = None,
+    fps: float | None = None,
 ) -> list[str]:
     """Return human-readable warnings, numbered by cue position (1-based, file order).
 
     Always: cues of the same style that overlap. Optionally: reading faster than ``max_cps``
     columns per second, a line wider than ``max_width`` columns (wide CJK characters count as 2),
-    more than ``max_lines`` lines, or a cue shown for less than ``min_duration`` seconds.
+    more than ``max_lines`` lines, a cue shown for less than ``min_duration`` seconds, or a cue
+    that starts less than ``min_gap`` seconds after the previous one (same style) ends, or a start
+    or end more than a millisecond off a frame boundary at ``fps`` (fix with :func:`snap_cues`).
     """
     warnings: list[str] = []
     ordered = sorted(enumerate(cues, start=1), key=lambda item: (item[1].start, item[0]))
@@ -378,10 +809,15 @@ def validate_cues(
             warnings.append(
                 f"Cue {index} starts at {cue.start:.3f}s before cue {prev[0]} ends at {prev[1].end:.3f}s"
             )
+        elif prev is not None and min_gap is not None and round(cue.start - prev[1].end, 3) < min_gap:
+            warnings.append(
+                f"Cue {index} starts {cue.start - prev[1].end:.3f}s after cue {prev[0]} ends "
+                f"(minimum gap {min_gap:g}s)"
+            )
         if prev is None or cue.end > prev[1].end:
             last_by_style[cue.style] = (index, cue)
         if max_cps is not None:
-            speed = _reading_units(cue.text) / cue.duration
+            speed = round(_reading_units(cue.text) / cue.duration, 6)  # 1 / 0.05 is a hair over 20 in floats
             if speed > max_cps:
                 warnings.append(f"Cue {index} reads at {speed:.1f} columns/s (limit {max_cps:g})")
         lines = [line for line in cue.text.splitlines() if line.strip()]
@@ -391,6 +827,14 @@ def validate_cues(
                 warnings.append(f"Cue {index} has a line {widest} columns wide (limit {max_width})")
         if max_lines is not None and len(lines) > max_lines:
             warnings.append(f"Cue {index} has {len(lines)} lines (limit {max_lines})")
+        if fps is not None:
+            off = [
+                name for name, t in (("start", cue.start), ("end", cue.end))
+                if abs(t * fps - round(t * fps)) / fps > 0.0015  # times are kept to the millisecond
+            ]
+            if off:
+                verb = "is" if len(off) == 1 else "are"
+                warnings.append(f"Cue {index} {' and '.join(off)} {verb} not on a frame at {fps:g} fps")
         if min_duration is not None and cue.duration < min_duration:
             warnings.append(f"Cue {index} is shown for {cue.duration:.2f}s (minimum {min_duration:g}s)")
     return warnings
@@ -424,20 +868,23 @@ def parse_srt_time(value: str) -> float:
 
 
 SRT_TITLE_TAG = "{\\an7}"  # top-left position tag understood by VLC, mpv, libass and most players
+SRT_TOP_TAG = "{\\an8}"  # top-centre: the second language of a dual-language file
+_SRT_STYLE_TAGS = {TITLE_STYLE: SRT_TITLE_TAG, TOP_STYLE: SRT_TOP_TAG}
 
 
 def to_srt(cues: Iterable[Cue]) -> str:
     """Serialize cues as SubRip, ordered by start time and numbered from 1.
 
-    SubRip has no styles, so cues in the ``Title`` style get a leading ``{\\an7}`` tag, which
-    players show top-left like the burned location title; :func:`parse_srt` reads it back.
+    SubRip has no styles, so cues in the ``Title`` style get a leading ``{\\an7}`` tag (top-left)
+    and ``Top`` cues a ``{\\an8}`` tag (top-centre), which VLC, mpv and libass honour;
+    :func:`parse_srt` reads both back.
     """
     blocks = []
     ordered = sorted(cues, key=lambda c: (c.start, c.end))
     for number, cue in enumerate(ordered, start=1):
         text = "\n".join(line for line in cue.text.splitlines() if line.strip())
-        if cue.style == "Title":
-            text = SRT_TITLE_TAG + text
+        if cue.style in _SRT_STYLE_TAGS:
+            text = _SRT_STYLE_TAGS[cue.style] + text
         blocks.append(f"{number}\n{format_srt_time(cue.start)} --> {format_srt_time(cue.end)}\n{text}\n")
     return "\n".join(blocks)
 
@@ -467,10 +914,12 @@ def parse_srt(text: str) -> list[Cue]:
             i += 1
         if not body:
             continue
-        style = "Default"
-        if body[0].startswith(SRT_TITLE_TAG):
-            body[0] = body[0][len(SRT_TITLE_TAG):].lstrip()
-            style = "Title"
+        style = DEFAULT_STYLE
+        for tag_style, tag in _SRT_STYLE_TAGS.items():
+            if body[0].startswith(tag):
+                body[0] = body[0][len(tag):].lstrip()
+                style = tag_style
+                break
         try:
             cues.append(Cue(start=start, end=end, text="\n".join(body), style=style))
         except SubtitleError as exc:
@@ -581,7 +1030,14 @@ def to_ass(
             margin_v=margin_v, outline=outline, shadow=shadow, bold=True,
         ),
     ]
-    for extra in sorted({c.style for c in cue_list} - {DEFAULT_STYLE, TITLE_STYLE}):
+    if any(c.style == TOP_STYLE for c in cue_list):
+        styles.append(
+            _ass_style_line(
+                TOP_STYLE, font=font, size=round(size * 0.85), alignment=8, margin_l=margin_h,
+                margin_r=margin_h, margin_v=margin_v, outline=outline, shadow=shadow,
+            )
+        )
+    for extra in sorted({c.style for c in cue_list} - {DEFAULT_STYLE, TITLE_STYLE, TOP_STYLE}):
         styles.append(
             _ass_style_line(
                 extra, font=font, size=size, alignment=2, margin_l=margin_h, margin_r=margin_h,
@@ -662,30 +1118,103 @@ def parse_ass(text: str) -> list[Cue]:
 # --------------------------------------------------------------------------------------------
 
 
+# --------------------------------------------------------------------------------------------
+# WebVTT (web players, HTML5 <track>)
+# --------------------------------------------------------------------------------------------
+
+SUBTITLE_SUFFIXES = (".srt", ".ass", ".vtt")
+_VTT_TIME = re.compile(r"^(?:(\d+):)?([0-5]\d):([0-5]\d)\.(\d{3})$")
+_VTT_SETTINGS = {TITLE_STYLE: " line:0 position:4% align:start", TOP_STYLE: " line:0"}
+
+
+def format_vtt_time(seconds: float) -> str:
+    return format_srt_time(seconds).replace(",", ".")
+
+
+def parse_vtt_time(value: str) -> float:
+    match = _VTT_TIME.match(value.strip())
+    if not match:
+        raise SubtitleError(f"Invalid WebVTT timestamp: {value!r}")
+    h, m, s, ms = match.groups()
+    return round(int(h or 0) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000, 3)
+
+
+def to_vtt(cues: Iterable[Cue]) -> str:
+    """Serialize cues as WebVTT; titles sit top-left and ``Top`` cues top-centre via cue settings."""
+    blocks = ["WEBVTT\n"]
+    for cue in sorted(cues, key=lambda c: (c.start, c.end)):
+        text = "\n".join(line for line in cue.text.splitlines() if line.strip())
+        text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        settings = _VTT_SETTINGS.get(cue.style, "")
+        blocks.append(f"{format_vtt_time(cue.start)} --> {format_vtt_time(cue.end)}{settings}\n{text}\n")
+    return "\n".join(blocks)
+
+
+def parse_vtt(text: str) -> list[Cue]:
+    """Parse WebVTT: skips NOTE/STYLE/REGION blocks and cue ids, drops inline tags."""
+    text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    blocks = [b for b in re.split(r"\n{2,}", text.strip("\n")) if b.strip()]
+    if not blocks or not blocks[0].startswith("WEBVTT"):
+        raise SubtitleError("Not a WebVTT file: the first line must start with WEBVTT")
+    cues: list[Cue] = []
+    for block in blocks[1:]:
+        lines = block.split("\n")
+        if lines[0].startswith(("NOTE", "STYLE", "REGION")):
+            continue
+        if "-->" not in lines[0]:
+            lines = lines[1:]  # cue identifier
+        if not lines or "-->" not in lines[0]:
+            raise SubtitleError(f"Expected a 'start --> end' line in WebVTT block: {block[:40]!r}")
+        left, _, right = lines[0].partition("-->")
+        parts = right.split()
+        if not parts:
+            raise SubtitleError(f"Missing end time in WebVTT line: {lines[0]!r}")
+        start, end = parse_vtt_time(left), parse_vtt_time(parts[0])
+        settings = dict(p.split(":", 1) for p in parts[1:] if ":" in p)
+        style = DEFAULT_STYLE
+        if settings.get("line", "").rstrip("%") == "0":
+            style = TITLE_STYLE if settings.get("align") in ("start", "left") else TOP_STYLE
+        body = re.sub(r"<[^>]*>", "", "\n".join(lines[1:]))
+        body = body.replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&amp;", "&")
+        if body.strip():
+            cues.append(Cue(start=start, end=end, text=body.strip("\n"), style=style))
+    return cues
+
+
 def read_subtitles(path: Path) -> list[Cue]:
-    """Read a ``.srt`` or ``.ass``/``.ssa`` file (UTF-8, BOM allowed)."""
+    """Read a ``.srt``, ``.ass``/``.ssa`` or ``.vtt`` file (UTF-8, BOM allowed).
+
+    A ``.csv``/``.tsv`` dialogue sheet is read too, timed with the default reading speed
+    (see :func:`parse_sheet`).
+    """
     p = Path(path)
     data = p.read_text(encoding="utf-8-sig")
     ext = p.suffix.lower()
+    if ext in SHEET_SUFFIXES:
+        return parse_sheet(data, SHEET_SUFFIXES[ext])
     if ext == ".srt":
         return parse_srt(data)
     if ext in (".ass", ".ssa"):
         return parse_ass(data)
-    raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt or .ass)")
+    if ext == ".vtt":
+        return parse_vtt(data)
+    raise SubtitleError(
+        f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt, .ass, .vtt or a .csv/.tsv sheet)"
+    )
 
 
 def write_subtitles(cues: Iterable[Cue], path: Path, **ass_options: object) -> Path:
-    """Write cues as ``.srt`` or ``.ass`` (chosen by suffix), UTF-8 with LF line endings."""
+    """Write cues as ``.srt``, ``.ass`` or ``.vtt`` (chosen by suffix), UTF-8 with LF line endings."""
     p = Path(path)
     ext = p.suffix.lower()
-    if ext == ".srt":
+    if ext in (".srt", ".vtt"):
         if ass_options:
-            raise SubtitleError("ASS options are not valid for .srt output")
-        content = to_srt(cues)
+            raise SubtitleError(f"ASS options are not valid for {ext} output")
+        content = to_srt(cues) if ext == ".srt" else to_vtt(cues)
     elif ext == ".ass":
         content = to_ass(cues, **ass_options)  # type: ignore[arg-type]
     else:
-        raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt or .ass)")
+        raise SubtitleError(f"Unsupported subtitle format: {p.suffix or '(none)'} (use .srt, .ass or .vtt)")
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(content)

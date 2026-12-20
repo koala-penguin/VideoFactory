@@ -398,9 +398,15 @@ def assemble_video(
                         "0:v:0",
                         "-map",
                         "1:a:0",
-                        "-shortest",
                     ]
                 )
+                # anullsrc never ends, and -shortest alone can overshoot while libx264
+                # still holds frames, leaving trailing silence that drifts the cut.
+                # Bound the output explicitly whenever the clip length is known.
+                if clip_dur > 0:
+                    cmd.extend(["-t", f"{clip_dur:.3f}"])
+                else:
+                    cmd.append("-shortest")
 
             cmd.extend(
                 [

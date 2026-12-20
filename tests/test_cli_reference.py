@@ -19,4 +19,4 @@ def test_cli_reference_covers_every_command() -> None:
     text = render()
     for heading in ("## `vf plan`", "## `vf models`", "## `vf subtitle check`", "## `vf plugins new`", "## `vf schema`"):
         assert heading in text
-    assert "[srt\\|ass]" in text  # pipes in choices are escaped so tables stay intact
+    assert "[srt\\|ass\\|vtt]" in text  # pipes in choices are escaped so tables stay intact

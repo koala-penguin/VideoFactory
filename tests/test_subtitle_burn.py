@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 from videofactory.cli import main
 from videofactory.providers.local_media import verify_media
 from videofactory.subtitle_burn import BurnError, burn_subtitles, has_libass, probe_video_size
-from videofactory.subtitles import Cue, location_title, write_subtitles
+from videofactory.subtitles import Cue, location_title, read_subtitles, write_subtitles
 
 pytestmark = pytest.mark.skipif(
     not (shutil.which("ffmpeg") and shutil.which("ffprobe") and has_libass()),
@@ -109,3 +109,131 @@ def test_burn_rejects_bad_inputs(tmp_path: Path) -> None:
         burn_subtitles(not_video, subs, tmp_path / "o.mp4")
     res = CliRunner().invoke(main, ["subtitle", "burn", str(clip), str(subs), "--out", str(clip)])
     assert res.exit_code != 0 and "different file" in res.output
+
+
+def test_preview_frame_draws_subtitles_at_the_right_time(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import preview_frame
+
+    clip = _make_clip(tmp_path / "clip.mp4", audio=False)
+    subs = tmp_path / "s.srt"
+    subs.write_text(
+        "1\n00:00:01,000 --> 00:00:02,000\nBOTTOM\n\n2\n00:00:01,000 --> 00:00:02,000\n{\\an8}TOP\n", encoding="utf-8"
+    )
+    with_subs = preview_frame(clip, subs, tmp_path / "on.png", at=1.5)
+    without = preview_frame(clip, subs, tmp_path / "off.png", at=0.5)
+    with Image.open(with_subs) as on, Image.open(without) as off:
+        diff = ImageChops.difference(on.convert("RGB"), off.convert("RGB")).convert("L")
+        w, h = diff.size
+        top = diff.crop((0, 0, w, h // 3)).point(lambda v: 255 if v > 40 else 0).histogram()[255]
+        bottom = diff.crop((0, 2 * h // 3, w, h)).point(lambda v: 255 if v > 40 else 0).histogram()[255]
+        middle = diff.crop((0, h // 3, w, 2 * h // 3)).point(lambda v: 255 if v > 40 else 0).histogram()[255]
+    assert top > 20 and bottom > 20 and middle == 0
+
+    with pytest.raises(BurnError, match=".png"):
+        preview_frame(clip, subs, tmp_path / "x.jpg", at=1.0)
+    with pytest.raises(BurnError, match="past the end"):
+        preview_frame(clip, subs, tmp_path / "late.png", at=60.0)
+
+
+def test_cli_preview_defaults_to_the_first_subtitle(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "clip.mp4", audio=False)
+    subs = tmp_path / "s.srt"
+    subs.write_text("1\n00:00:00,500 --> 00:00:01,500\nHello\n", encoding="utf-8")
+    result = CliRunner().invoke(main, ["subtitle", "preview", str(clip), str(subs)])
+    assert result.exit_code == 0, result.output
+    assert "at 1.000s" in result.output and (tmp_path / "clip.preview.png").is_file()
+
+
+@pytest.mark.parametrize("ext", [".mkv", ".mp4"])
+def test_mux_and_extract_soft_subtitles(tmp_path: Path, ext: str) -> None:
+    from videofactory.subtitle_burn import extract_subtitles, mux_subtitles, subtitle_tracks
+
+    clip = _make_clip(tmp_path / "clip.mp4")
+    ko = tmp_path / "film.ko.srt"
+    ko.write_text("1\n00:00:00,500 --> 00:00:01,500\n안녕하세요\n", encoding="utf-8")
+    en = tmp_path / "film.en.vtt"
+    en.write_text("WEBVTT\n\n00:00.500 --> 00:01.500\nHello\n", encoding="utf-8")
+    out = mux_subtitles(clip, [(ko, "ko"), (en, "eng")], tmp_path / f"out{ext}")
+    tracks = subtitle_tracks(out)
+    assert [t["language"] for t in tracks] == ["kor", "eng"]
+    assert tracks[0]["codec"] == ("subrip" if ext == ".mkv" else "mov_text")
+    info = verify_media(out)
+    assert info["has_audio"] is True
+    for i, text in ((0, "안녕하세요"), (1, "Hello")):
+        (cue,) = read_subtitles(extract_subtitles(out, tmp_path / f"back{i}{ext}.srt", track=i))
+        assert cue.text == text
+        assert abs(cue.start - 0.5) < 0.1 and abs(cue.end - 1.5) < 0.1  # containers may add a few ms of offset
+
+    with pytest.raises(BurnError, match="track must be 0 to 1"):
+        extract_subtitles(out, tmp_path / "x.srt", track=5)
+    with pytest.raises(BurnError, match="three-letter"):
+        mux_subtitles(clip, [(ko, "korean")], tmp_path / "bad.mkv")
+    with pytest.raises(BurnError, match="no subtitle tracks"):
+        extract_subtitles(clip, tmp_path / "none.srt")
+
+
+def test_cli_mux_guesses_languages_and_extract_lists(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "clip.mp4")
+    ko = tmp_path / "film.ko.srt"
+    ko.write_text("1\n00:00:00,500 --> 00:00:01,500\n안녕\n", encoding="utf-8")
+    runner = CliRunner()
+    muxed = runner.invoke(main, ["subtitle", "mux", str(clip), str(ko)])
+    assert muxed.exit_code == 0, muxed.output
+    out = tmp_path / "clip.subs.mkv"
+    listed = runner.invoke(main, ["subtitle", "extract", str(out), "--list"])
+    assert listed.exit_code == 0 and "0: kor (subrip)" in listed.output
+    pulled = runner.invoke(main, ["subtitle", "extract", str(out)])
+    assert pulled.exit_code == 0 and (tmp_path / "clip.subs.kor.srt").is_file()
+    nolang = tmp_path / "plain.srt"
+    nolang.write_text("1\n00:00:00,500 --> 00:00:01,500\nx\n", encoding="utf-8")
+    guess = runner.invoke(main, ["subtitle", "mux", str(clip), str(nolang)])
+    assert guess.exit_code != 0 and "pass --lang" in guess.output
+
+
+def test_check_flags_cues_past_the_end_of_the_video(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "clip.mp4")  # 2 s
+    subs = tmp_path / "s.srt"
+    subs.write_text(
+        "1\n00:00:00,200 --> 00:00:01,500\nfine\n\n2\n00:00:01,200 --> 00:00:03,000\nruns over\n\n"
+        "3\n00:00:05,000 --> 00:00:06,000\nafter the end\n",
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(main, ["subtitle", "check", str(subs), "--video", str(clip), "--min-duration", "0"])
+    assert result.exit_code == 1
+    assert "Cue 2 ends at 3.000s, after the video ends" in result.output
+    assert "Cue 3 starts at 5.000s, after the video ends" in result.output
+    assert "Cue 1" not in result.output
+
+
+def test_mux_keeps_sheet_titles_as_ass_in_mkv(tmp_path: Path) -> None:
+    from videofactory.subtitle_burn import mux_subtitles, subtitle_tracks
+
+    clip = _make_clip(tmp_path / "clip.mp4")
+    sheet = tmp_path / "film.csv"
+    sheet.write_text("text,start,hold,kind\nSeoul,0,1,title\nHello,0.5,1,\n", encoding="utf-8")
+    out = mux_subtitles(clip, [(sheet, "en")], tmp_path / "out.mkv")
+    assert [t["codec"] for t in subtitle_tracks(out)] == ["ass"]
+
+
+def test_extract_default_name_ignores_an_unsafe_language_tag(tmp_path: Path) -> None:
+    clip = _make_clip(tmp_path / "clip.mp4", audio=False)
+    subs = tmp_path / "s.srt"
+    subs.write_text("1\n00:00:00,500 --> 00:00:01,500\nHello\n", encoding="utf-8")
+    odd = tmp_path / "odd.mkv"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-i", str(subs), "-map", "0", "-map", "1",
+         "-c", "copy", "-c:s", "srt", "-metadata:s:s:0", "language=a/b", str(odd)],
+        check=True, stdin=subprocess.DEVNULL,
+    )
+    result = CliRunner().invoke(main, ["subtitle", "extract", str(odd)])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "odd.und.srt").is_file()
+
+
+def test_probes_read_a_relative_path_that_starts_with_a_dash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from videofactory.subtitle_burn import video_duration
+
+    _make_clip(tmp_path / "-clip.mp4", audio=False)
+    monkeypatch.chdir(tmp_path)
+    assert video_duration(Path("-clip.mp4")) > 1.5
+    assert probe_video_size(Path("-clip.mp4")) == (320, 180)

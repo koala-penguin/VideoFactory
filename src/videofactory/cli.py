@@ -118,6 +118,8 @@ def _manifest_errors(manifest_path: Path) -> Iterator[None]:
         first = exc.errors()[0]
         loc = ".".join(str(part) for part in first.get("loc", ()))
         raise click.ClickException(f"{manifest_path}: {loc}: {first.get('msg')}") from exc
+    except ValueError as exc:  # duplicate names, unknown dependencies, cycles, character-sheet rule
+        raise click.ClickException(f"{manifest_path}: {exc}") from exc
 
 
 def _plan_status(step: Any) -> str:
@@ -597,5 +599,46 @@ def schema_cmd(out_file: Path | None) -> None:
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(text, encoding="utf-8", newline="\n")
     click.echo(f"Wrote {out_file}")
+
+
+@main.command("validate")
+@click.argument("manifests", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--json", "as_json", is_flag=True, help="Print one JSON result per manifest (for editors and bots).")
+def validate_cmd(manifests: tuple[Path, ...], as_json: bool) -> None:
+    """Check MANIFESTS (fields, step types, models, routing, dependencies) without running anything.
+
+    Reports every problem in each file and exits with status 1 if any file has one, so it can
+    guard a CI job. Nothing is written to the workspace.
+    """
+    from .manifest_check import check_manifest
+    from .models import ModelRegistry
+    from .plugins import discover_provider_plugins, register_plugin_models
+
+    registry = ModelRegistry()
+    register_plugin_models(registry, discover_provider_plugins())
+    failed = 0
+    results = []
+    for path in manifests:
+        manifest, problems = check_manifest(path, registry)
+        failed += bool(problems)
+        if as_json:
+            results.append(
+                {
+                    "path": str(path),
+                    "ok": not problems,
+                    "name": manifest.name if manifest else None,
+                    "steps": len(manifest.steps) if manifest else None,
+                    "problems": problems,
+                }
+            )
+            continue
+        for problem in problems:
+            click.echo(f"{path}: {problem}")
+        if not problems:
+            click.echo(f"{path}: OK ({manifest.name}, {len(manifest.steps)} steps)")
+    if as_json:
+        click.echo(json.dumps(results, indent=2, ensure_ascii=False))
+    if failed:
+        raise SystemExit(1)
 
 main.add_command(subtitle)

@@ -125,3 +125,11 @@ def test_readme_links_work_on_pypi() -> None:
             path = re.sub(r"^(raw|blob|tree)/main/", "", url[len(base):]).split("#")[0]
             if path and not path.startswith(("actions", "labels", "issues", "releases")):
                 assert (ROOT / path).exists(), f"README links to a missing file: {url}"
+
+
+def test_ci_validates_example_manifests() -> None:
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    runs = [step.get("run", "") for step in wf["jobs"]["test"]["steps"]]
+    assert any(r.strip() == "vf validate examples/*.yaml" for r in runs)

@@ -247,8 +247,8 @@ vf run [OPTIONS] MANIFEST_PATH
 
 Print the manifest JSON Schema (step types, models and backends, plugins included).
 
-    Point your editor at it for autocompletion, e.g. add
-    `# yaml-language-server: $schema=manifest.schema.json` to the top of project.yaml.
+Point your editor at it for autocompletion, e.g. add
+`# yaml-language-server: $schema=manifest.schema.json` to the top of project.yaml.
 
 ```text
 vf schema [OPTIONS]
@@ -288,7 +288,10 @@ vf studio [OPTIONS]
 
 ## `vf subtitle`
 
-Multi-language subtitles: build .srt/.ass from a script, convert and retime.
+Multi-language subtitles: build, check and fix, translate via sheets, convert, burn and mux.
+
+Files may be .srt, .ass, .vtt or a .csv/.tsv dialogue sheet. See docs/SUBTITLES.md and
+docs/SUBTITLE_DELIVERY.md.
 
 ```text
 vf subtitle [OPTIONS] COMMAND [ARGS]...
@@ -302,8 +305,13 @@ vf subtitle [OPTIONS] COMMAND [ARGS]...
 
 Time a plain-text SCRIPT by reading speed.
 
-    One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
-    '@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title (ASS output).
+One subtitle per line; '#' starts a comment; '@at 12.5' jumps to a time (e.g. a scene cut);
+'@title Seoul, 2049' or '@title(4) Seoul' adds a top-left location title; '@pause 1.5' leaves
+a silent gap; '@hold 4' shows the next line for exactly 4 seconds. Start a line with '\#' or
+'\@' to show a literal '#' or '@'.
+
+A .csv or .tsv SCRIPT is read as a dialogue sheet: a header row with a 'text' column and
+optional 'start', 'hold' and 'kind' (line or title) columns; other columns are ignored.
 
 ```text
 vf subtitle build [OPTIONS] SCRIPT
@@ -312,8 +320,8 @@ vf subtitle build [OPTIONS] SCRIPT
 | Option | Description |
 | --- | --- |
 | `SCRIPT` |  |
-| `--out FILE` | Output file (.srt or .ass). Defaults to SCRIPT's name with the language and format suffix. |
-| `--format [srt\|ass]` | Output format (default: from --out, else srt). |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SCRIPT's name with the language and format suffix. |
+| `--format [srt\|ass\|vtt]` | Output format (default: from --out, else srt). |
 | `--lang TEXT` | Language tag for the default file name, e.g. ko -> film.ko.srt. |
 | `--start FLOAT RANGE` | First cue start (seconds).  [default: 0.0; x>=0] |
 | `--cps FLOAT RANGE` | Reading speed in columns/second (a wide CJK character counts as 2).  [default: 17.0; x>0] |
@@ -324,6 +332,7 @@ vf subtitle build [OPTIONS] SCRIPT
 | `--max-width INTEGER RANGE` | Columns per line.  [default: 42; x>=2] |
 | `--max-lines INTEGER RANGE` | Lines per cue.  [default: 2; x>=1] |
 | `--lint` | Run the `vf subtitle check` limits on the result and write nothing if any fail. |
+| `--column TEXT` | For a .csv/.tsv sheet: the column that holds the subtitle text, e.g. translation.  [default: text] |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
@@ -331,7 +340,7 @@ vf subtitle build [OPTIONS] SCRIPT
 
 ## `vf subtitle burn`
 
-Hard-burn SUBS (.srt or .ass) into VIDEO with FFmpeg/libass, copying the audio as is.
+Hard-burn SUBS (.srt, .ass or .vtt) into VIDEO with FFmpeg/libass, copying the audio as is.
 
 ```text
 vf subtitle burn [OPTIONS] VIDEO SUBS
@@ -350,9 +359,15 @@ vf subtitle burn [OPTIONS] VIDEO SUBS
 
 ## `vf subtitle check`
 
-Lint .srt/.ass FILES: overlaps, reading speed, line width, line count and flash cues.
+Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
 
-    Exits with status 1 when any file has a problem, so it can guard a CI job.
+FILES may be .srt, .ass, .vtt or a .csv/.tsv dialogue sheet (timed at the default reading
+speed, as `vf subtitle build` would).
+
+Exits with status 1 when any file has a problem, so it can guard a CI job. With --video, cues
+that start or end after the video's end are flagged too. `--format github` prints each problem
+as an error annotation, shown on the pull request's changed files. A folder stands for every
+.srt, .ass and .vtt file under it.
 
 ```text
 vf subtitle check [OPTIONS] FILES...
@@ -365,11 +380,19 @@ vf subtitle check [OPTIONS] FILES...
 | `--max-width INTEGER RANGE` | Widest allowed line in columns; 0 turns it off.  [default: 42; x>=0] |
 | `--max-lines INTEGER RANGE` | Most lines per cue; 0 turns it off.  [default: 2; x>=0] |
 | `--min-duration FLOAT RANGE` | Shortest time on screen in seconds; 0 turns it off.  [default: 0.7; x>=0] |
+| `--min-gap FLOAT RANGE` | Shortest gap between two cues in seconds, e.g. 0.083 (2 frames at 24 fps); 0 turns it off.  [default: 0; x>=0] |
+| `--fps FLOAT RANGE` | Flag starts and ends that aren't on a frame at this rate (fix with convert --snap-fps); 0 turns it off.  [default: 0; 0<=x<=240] |
+| `--video PATH` | Also flag cues that run past the end of this video. A folder matches each file to the video with the same name start (film.ko.srt -> film.mp4). |
+| `--format [text\|json\|github]` | json: one report for all FILES; github: workflow-command annotations for GitHub Actions.  [default: text] |
+| `--column TEXT` | For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).  [default: text] |
 | `--help` | Show this message and exit. |
 
 ## `vf subtitle convert`
 
-Convert SOURCE between .srt and .ass, optionally shifting all cues in time.
+Convert SOURCE between .srt, .ass and .vtt, optionally shifting all cues in time.
+
+SOURCE may be a folder: every .srt/.ass/.vtt under it that isn't already in the --to format is
+converted, next to the original or under --out-dir with the same subfolders.
 
 ```text
 vf subtitle convert [OPTIONS] SOURCE
@@ -378,11 +401,218 @@ vf subtitle convert [OPTIONS] SOURCE
 | Option | Description |
 | --- | --- |
 | `SOURCE` |  |
-| `--out FILE` | Output file (.srt or .ass). Defaults to SOURCE with the other format's suffix. |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SOURCE with the other format's suffix. |
+| `--to [srt\|ass\|vtt]` | Output format by name; needed when SOURCE is a folder. |
+| `--out-dir DIRECTORY` | For a folder SOURCE: where to write (default: next to each file, keeping subfolders). |
 | `--shift FLOAT` | Move every cue by this many seconds (negative = earlier).  [default: 0.0] |
 | `--max-cps FLOAT RANGE` | Warn about cues read faster than this.  [x>0] |
 | `--lint` | Run the `vf subtitle check` limits on the result and write nothing if any fail. |
+| `--plain` | Drop styling: <i>/<font> tags and title/top positions (for platforms that reject them). |
+| `--snap-fps FLOAT RANGE` | Move every start and end to the nearest frame at this rate, e.g. 24, 25 or 23.976.  [1<=x<=240] |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle extract`
+
+Pull a subtitle track out of VIDEO (MKV/MP4) into a subtitle file.
+
+```text
+vf subtitle extract [OPTIONS] VIDEO
+```
+
+| Option | Description |
+| --- | --- |
+| `VIDEO` |  |
+| `--track INTEGER RANGE` | Subtitle track number (0 = first).  [default: 0; x>=0] |
+| `--out FILE` | Subtitle file to write (.srt, .ass or .vtt). Default: VIDEO's name with the track language and .srt. |
+| `--list` | Only list the subtitle tracks. |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle fix`
+
+Fix overlapping, flashing and too-fast cues in SOURCE without moving any start time.
+
+A cue that runs into the next one is trimmed to end --gap seconds before it; a cue that is too
+short or too fast to read is held longer where the next cue leaves room. Prints each change,
+then whatever `vf subtitle check` would still report. SOURCE may be a folder, with --in-place
+(its .srt and .vtt files) or --out-dir.
+
+```text
+vf subtitle fix [OPTIONS] SOURCE
+```
+
+| Option | Description |
+| --- | --- |
+| `SOURCE` |  |
+| `--out FILE` | Output file (default: SOURCE with .fixed before the extension). |
+| `--in-place` | Overwrite an .srt or .vtt SOURCE, keeping the original as SOURCE.bak (nothing is written if no cue changes). |
+| `--out-dir DIRECTORY` | For a folder SOURCE: write fixed copies here, keeping names and subfolders. |
+| `--gap FLOAT RANGE` | Seconds left between a trimmed cue and the next one.  [default: 0.12; x>=0] |
+| `--min-duration FLOAT RANGE` | Hold cues at least this long where there's room; 0 turns it off.  [default: 0.7; x>=0] |
+| `--max-cps FLOAT RANGE` | Hold fast cues long enough to read at this speed where there's room; 0 turns it off.  [default: 20.0; x>=0] |
+| `--min-gap FLOAT RANGE` | Trim cues that end less than this before the next one starts, e.g. 0.083; 0 turns it off.  [default: 0.0; x>=0] |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle merge`
+
+Make one dual-language file: PRIMARY at the bottom, SECONDARY at the top.
+
+Location titles come from PRIMARY only. In .srt output the second language is marked with
+the {\an8} tag, which VLC, mpv and libass show top-centre.
+
+```text
+vf subtitle merge [OPTIONS] PRIMARY SECONDARY
+```
+
+| Option | Description |
+| --- | --- |
+| `PRIMARY` |  |
+| `SECONDARY` |  |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to PRIMARY with .dual before the suffix. |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle mux`
+
+Add SUBS as selectable subtitle tracks (soft subtitles) without re-encoding VIDEO.
+
+The first file becomes the default track. MP4 text tracks can't show two subtitles at once,
+so location titles that overlap dialogue are cut short there; use .mkv to keep them.
+
+```text
+vf subtitle mux [OPTIONS] VIDEO SUBS...
+```
+
+| Option | Description |
+| --- | --- |
+| `VIDEO` |  |
+| `SUBS...` |  |
+| `--lang TEXT` | Language of each SUBS file in order (ko, en, jpn...). Default: from names like film.ko.srt. |
+| `--out FILE` | Output video (.mkv keeps styling; .mp4/.mov store plain text). Default: VIDEO's name with .subs.mkv. |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle preview`
+
+Render one frame with SUBS burned in, to check font, size and position before a full burn.
+
+```text
+vf subtitle preview [OPTIONS] VIDEO SUBS
+```
+
+| Option | Description |
+| --- | --- |
+| `VIDEO` |  |
+| `SUBS` |  |
+| `--at TEXT` | Time of the frame (12.5, 1:02.5). Default: the middle of the first subtitle. |
+| `--out FILE` | PNG to write. Defaults to VIDEO's name with .preview.png. |
+| `--font TEXT` | Installed font, as for `vf subtitle burn`.  [default: Arial] |
+| `--font-size INTEGER RANGE` | Dialogue font size (default: 5% of video height).  [x>=6] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle retime`
+
+Keep each subtitle's start and reset its end by reading speed, e.g. after translating.
+
+SOURCE may be a folder (with --out-dir).
+
+```text
+vf subtitle retime [OPTIONS] SOURCE
+```
+
+| Option | Description |
+| --- | --- |
+| `SOURCE` |  |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SOURCE with .retimed before the suffix. |
+| `--out-dir DIRECTORY` | For a folder SOURCE: write every subtitle file here, keeping names and subfolders. |
+| `--cps FLOAT RANGE` | Reading speed in columns/second (a wide CJK character counts as 2).  [default: 17.0; x>0] |
+| `--min-duration FLOAT RANGE` | [default: 1.0; x>0] |
+| `--max-duration FLOAT RANGE` | [default: 7.0; x>0] |
+| `--gap FLOAT RANGE` | [default: 0.12; x>=0] |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle sheet`
+
+Export SOURCE (.srt/.ass/.vtt) as a dialogue sheet for translators or a spreadsheet.
+
+Columns: start, hold, kind, text. Edit or translate the text column, then turn it back into
+subtitles with `vf subtitle build SHEET`; times and location titles are kept, and line breaks
+are re-wrapped. With --translate (or --with FILE to review two languages side by side) the
+sheet gets a 'translation' column; build it with `vf subtitle build SHEET --column translation`.
+
+```text
+vf subtitle sheet [OPTIONS] SOURCE
+```
+
+| Option | Description |
+| --- | --- |
+| `SOURCE` |  |
+| `--out FILE` | Output .csv or .tsv (default: SOURCE's name with .csv). |
+| `--translate` | Add an empty 'translation' column for a translator to fill in. |
+| `--with FILE` | Fill a 'translation' column from this file (the cue that overlaps each row longest). |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle stats`
+
+Show cue count, time span, on-screen time, reading speed and widest line for FILES.
+
+A folder stands for every .srt, .ass and .vtt file under it. With more than one file, a last
+line adds them up (in JSON, a "total" entry).
+
+```text
+vf subtitle stats [OPTIONS] FILES...
+```
+
+| Option | Description |
+| --- | --- |
+| `FILES...` |  |
+| `--json` | Print the numbers as JSON. |
+| `--help` | Show this message and exit. |
+
+## `vf subtitle sync`
+
+Fix subtitles that are early, late or drifting against the video.
+
+SOURCE may be a folder (with --out-dir), e.g. every language of one film that is late by the
+same amount.
+
+```text
+vf subtitle sync [OPTIONS] SOURCE
+```
+
+| Option | Description |
+| --- | --- |
+| `SOURCE` |  |
+| `--at NOW=SHOULD` | A sync point: a subtitle that starts at NOW should start at SHOULD (e.g. 1:02.5=1:03.1). One point shifts everything; two (near the start and near the end) also fix drift.  [required] |
+| `--out FILE` | Output file (.srt, .ass or .vtt). Defaults to SOURCE with .synced before the suffix. |
+| `--out-dir DIRECTORY` | For a folder SOURCE: write every subtitle file here, keeping names and subfolders. |
+| `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
+| `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
+| `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
+| `--help` | Show this message and exit. |
+
+## `vf validate`
+
+Check MANIFESTS (fields, step types, models, routing, dependencies) without running anything.
+
+Reports every problem in each file and exits with status 1 if any file has one, so it can
+guard a CI job. Nothing is written to the workspace.
+
+```text
+vf validate [OPTIONS] MANIFESTS...
+```
+
+| Option | Description |
+| --- | --- |
+| `MANIFESTS...` |  |
+| `--json` | Print one JSON result per manifest (for editors and bots). |
 | `--help` | Show this message and exit. |

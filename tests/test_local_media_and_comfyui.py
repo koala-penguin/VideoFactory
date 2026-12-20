@@ -175,3 +175,31 @@ def test_vf_mcp_stdio_async_tools_end_to_end() -> None:
                 assert "detail" in comfy_data
 
     asyncio.run(_run())
+
+
+def test_assemble_bounds_silent_still_clips_by_duration(tmp_path, monkeypatch):
+    """A still image gets a silent track from the endless anullsrc. The normalize step must
+    cut it with an explicit -t, because -shortest alone can overshoot while libx264 still
+    buffers frames (seen on Windows CI as ~1.5 s of extra silence per still)."""
+    import videofactory.providers.local_media as lm
+
+    commands: list[list[str]] = []
+
+    def fake_run(cmd, *, context_label):
+        commands.append(list(cmd))
+        Path(cmd[-1]).write_bytes(b"x")
+
+    monkeypatch.setattr(lm, "find_ffmpeg_bin", lambda name: name)
+    monkeypatch.setattr(lm, "_run_ffmpeg", fake_run)
+    monkeypatch.setattr(lm, "verify_media", lambda path: {"kind": "av", "duration": 3.0})
+    still = tmp_path / "card.png"
+    still.write_bytes(b"png")
+
+    lm.assemble_video([still], tmp_path / "out.mp4", width=320, height=180, fps=24)
+
+    normalize = commands[0]
+    assert "anullsrc=channel_layout=stereo:sample_rate=48000" in normalize
+    assert "-shortest" not in normalize
+    t_args = [normalize[i + 1] for i, a in enumerate(normalize) if a == "-t"]
+    assert t_args == ["3", "3.000"]  # input loop length, then output bound
+    assert (tmp_path / "out.mp4").is_file()
