@@ -195,6 +195,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `video_duration()`. 6 tests.
 
 ### Changed & Fixed
+- **Sheet round trips are exact (found by a randomized round-trip test)**: location titles are timed to the millisecond like every other cue (a title's end could come out as 7.311999… seconds), and a text that already starts with the `'` formula guard (e.g. `'=` or `''-`) keeps it through `vf subtitle sheet` and back. 1 test.
 - **ffprobe calls take absolute paths; safe `extract` file names**: `subtitle_tracks`, `video_duration`, the container start-time probe and `probe_video_size` pass ffprobe the resolved path, so a relative file name that starts with `-` is never read as an option; `vf subtitle extract` without `--out` uses the track's language in the file name only when it looks like a language tag (else `und`), instead of crashing on a tag such as `a/b` taken from the video. 2 tests.
 - **`vf subtitle retime` with two cues that start together**: two dialogue cues at the same start (two speakers shown at once) made `retime_cues` produce a zero-length cue and stop with an error; a cue's end is now bounded only by the next cue that starts later. 1 test.
 - **Review pass over the subtitle work**: `zip()` calls that pair tracks with languages and cues with new end times are now `strict=True`, so a length mismatch fails loudly; module and command-group docstrings describe the full `vf subtitle` toolset; `docs/ARCHITECTURE.md` gains a section on how the subtitle modules are layered.

@@ -62,8 +62,8 @@ class Cue:
 
 
 def location_title(text: str, start: float, duration: float = 3.0) -> Cue:
-    """Build a location/caption title cue (rendered top-left in ASS)."""
-    return Cue(start=start, end=start + duration, text=text, style=TITLE_STYLE)
+    """Build a location/caption title cue (rendered top-left in ASS), timed to the millisecond."""
+    return Cue(start=round(start, 3), end=round(start + duration, 3), text=text, style=TITLE_STYLE)
 
 
 # --------------------------------------------------------------------------------------------
@@ -396,7 +396,7 @@ def sheet_to_script(text: str, delimiter: str = ",", column: str = "text") -> tu
     for row_no, row in enumerate(rows, start=2):
         cells = {name: (row[i].strip() if i < len(row) else "") for name, i in col.items()}
         body = " ".join(cells["text"].split())  # one subtitle per row; the line breaker re-wraps it
-        if len(body) > 1 and body[0] == "'" and body[1] in "=+-@":
+        if body.startswith("'") and _needs_guard(body[1:]):
             body = body[1:]  # formula guard written by cues_to_sheet (and by hand in spreadsheets)
         if not any(cell.strip() for cell in row):
             continue
@@ -445,9 +445,15 @@ def _best_match(cue: Cue, others: Sequence[Cue]) -> str:
     return best
 
 
+def _needs_guard(text: str) -> bool:
+    """True for text a spreadsheet would run as a formula, or that starts with such a guard ('=...)."""
+    stripped = text.lstrip("'")
+    return stripped.startswith(_FORMULA_START)
+
+
 def _sheet_text(text: str) -> str:
     text = " ".join(text.split())
-    return "'" + text if text.startswith(_FORMULA_START) else text
+    return "'" + text if _needs_guard(text) else text
 
 
 def cues_to_sheet(

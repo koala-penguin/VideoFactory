@@ -197,3 +197,20 @@ def test_cli_sheet_translate_build_column_and_check(tmp_path: Path) -> None:
     flash.write_text("text,hold\nHi.,0.3\n", encoding="utf-8")
     bad = runner.invoke(main, ["subtitle", "check", str(flash)])
     assert bad.exit_code == 1 and "Cue 1 is shown for 0.30s" in bad.output
+
+
+def test_sheet_round_trip_keeps_quotes_and_millisecond_titles() -> None:
+    from videofactory.subtitles import Cue, cues_to_sheet, location_title
+
+    # A title's end is start + duration in floats; it must land on the millisecond like every cue.
+    assert location_title("Seoul", 5.667, 1.645).end == 7.312
+    cues = [
+        Cue(0.5, 1.5, "'=already guarded"),
+        Cue(2, 3, "''-two quotes"),
+        Cue(4, 5, "'plain quote"),
+        Cue(5.667, 7.312, "-title", style="Title"),
+    ]
+    sheet = cues_to_sheet(cues)
+    assert "''=already guarded" in sheet and "'''-two quotes" in sheet and ",'plain quote" in sheet
+    key = lambda c: (c.start, c.end, c.style, c.text)
+    assert sorted(parse_sheet(sheet, max_width=1000), key=key) == sorted(cues, key=key)
