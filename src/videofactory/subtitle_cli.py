@@ -303,6 +303,8 @@ def subtitle_convert(
               help="Shortest time on screen in seconds; 0 turns it off.")
 @click.option("--min-gap", default=LINT_DEFAULTS["min_gap"], show_default=True, type=click.FloatRange(min=0),
               help="Shortest gap between two cues in seconds, e.g. 0.083 (2 frames at 24 fps); 0 turns it off.")
+@click.option("--fps", default=LINT_DEFAULTS["fps"], show_default=True, type=click.FloatRange(min=0, max=240),
+              help="Flag starts and ends that aren't on a frame at this rate (fix with convert --snap-fps); 0 turns it off.")
 @click.option("--video", type=click.Path(exists=True, path_type=Path), default=None,
               help="Also flag cues that run past the end of this video. A folder matches each file to the "
                    "video with the same name start (film.ko.srt -> film.mp4).")
@@ -313,7 +315,7 @@ def subtitle_convert(
               help="For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).")
 def subtitle_check(
     files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float,
-    min_gap: float, video: Path | None, out_format: str, column: str,
+    min_gap: float, fps: float, video: Path | None, out_format: str, column: str,
 ) -> None:
     """Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
 
@@ -344,7 +346,7 @@ def subtitle_check(
         try:
             problems = lint_cues(
                 cues, max_cps=max_cps, max_width=max_width, max_lines=max_lines, min_duration=min_duration,
-                min_gap=min_gap,
+                min_gap=min_gap, fps=fps,
             )
         except SubtitleError as exc:
             raise click.ClickException(str(exc)) from exc

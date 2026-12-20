@@ -379,7 +379,9 @@ def test_validate_cues_optional_layout_checks() -> None:
 def test_lint_cues_uses_check_defaults_and_can_turn_limits_off() -> None:
     from videofactory.subtitles import LINT_DEFAULTS, lint_cues
 
-    assert LINT_DEFAULTS == {"max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7, "min_gap": 0}
+    assert LINT_DEFAULTS == {
+        "max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7, "min_gap": 0, "fps": 0,
+    }
     flash = [Cue(0.0, 0.3, "ok")]
     assert lint_cues(flash) == ["Cue 1 is shown for 0.30s (minimum 0.7s)"]
     assert lint_cues(flash, min_duration=0) == []

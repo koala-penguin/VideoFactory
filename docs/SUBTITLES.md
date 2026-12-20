@@ -102,6 +102,7 @@ matches each subtitle file to the video whose name it starts with (`ep1.ko.srt` 
 vf subtitle check film.ko.srt film.en.srt
 vf subtitle check film.ko.srt --max-cps 17 --min-duration 0   # stricter speed, no flash check
 vf subtitle check film.ko.srt --min-gap 0.083                 # also 2 frames (24 fps) between cues
+vf subtitle check film.ko.srt --fps 24                        # every start and end on a frame
 ```
 
 `vf subtitle build --lint` runs the same limits on new subtitles and writes nothing if any fail.

@@ -411,3 +411,22 @@ def test_snap_cues_to_frame_boundaries(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--snap-fps", "25", "--out", str(tmp_path / "b.srt")])
     assert result.exit_code == 0, result.output
     assert [(c.start, c.end) for c in read_subtitles(tmp_path / "b.srt")] == [(1.0, 2.48), (3.0, 3.04)]
+
+
+def test_check_frame_boundaries(tmp_path: Path) -> None:
+    from videofactory.subtitles import snap_cues
+
+    cues = [Cue(1.01, 2.49, "a"), Cue(10, 12, "b")]
+    assert lint_cues(cues) == []  # off by default
+    assert lint_cues(cues, fps=25) == ["Cue 1 start and end are not on a frame at 25 fps"]
+    assert lint_cues([Cue(1.0, 2.49, "a")], fps=25) == ["Cue 1 end is not on a frame at 25 fps"]
+    for fps in (23.976, 24, 25, 29.97, 59.94):
+        assert lint_cues(snap_cues([Cue(3601.123, 3604.567, "x")], fps), fps=fps) == []
+
+    src = tmp_path / "a.srt"
+    write_subtitles(cues, src)
+    runner = CliRunner()
+    bad = runner.invoke(main, ["subtitle", "check", str(src), "--fps", "25"])
+    assert bad.exit_code == 1 and "not on a frame at 25 fps" in bad.output
+    runner.invoke(main, ["subtitle", "convert", str(src), "--snap-fps", "25", "--out", str(tmp_path / "b.srt")])
+    assert runner.invoke(main, ["subtitle", "check", str(tmp_path / "b.srt"), "--fps", "25"]).exit_code == 0

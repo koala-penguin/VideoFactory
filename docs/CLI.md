@@ -381,6 +381,7 @@ vf subtitle check [OPTIONS] FILES...
 | `--max-lines INTEGER RANGE` | Most lines per cue; 0 turns it off.  [default: 2; x>=0] |
 | `--min-duration FLOAT RANGE` | Shortest time on screen in seconds; 0 turns it off.  [default: 0.7; x>=0] |
 | `--min-gap FLOAT RANGE` | Shortest gap between two cues in seconds, e.g. 0.083 (2 frames at 24 fps); 0 turns it off.  [default: 0; x>=0] |
+| `--fps FLOAT RANGE` | Flag starts and ends that aren't on a frame at this rate (fix with convert --snap-fps); 0 turns it off.  [default: 0; 0<=x<=240] |
 | `--video PATH` | Also flag cues that run past the end of this video. A folder matches each file to the video with the same name start (film.ko.srt -> film.mp4). |
 | `--format [text\|json\|github]` | json: one report for all FILES; github: workflow-command annotations for GitHub Actions.  [default: text] |
 | `--column TEXT` | For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).  [default: text] |

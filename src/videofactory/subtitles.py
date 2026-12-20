@@ -690,6 +690,7 @@ def subtitle_stats(cues: Sequence[Cue]) -> dict[str, object]:
 LINT_DEFAULTS: dict[str, float] = {
     "max_cps": 20.0, "max_width": 42, "max_lines": 2, "min_duration": 0.7,
     "min_gap": 0,  # off by default; delivery specs often ask for 2 frames (0.083 s at 24 fps)
+    "fps": 0,  # off by default; when set, every start and end must sit on a frame boundary
 }
 
 
@@ -711,6 +712,7 @@ def lint_cues(cues: Sequence[Cue], **limits: float | None) -> list[str]:
         max_lines=int(merged["max_lines"]) if merged["max_lines"] else None,
         min_duration=merged["min_duration"] or None,
         min_gap=merged["min_gap"] or None,
+        fps=merged["fps"] or None,
     )
 
 
@@ -788,13 +790,15 @@ def validate_cues(
     max_lines: int | None = None,
     min_duration: float | None = None,
     min_gap: float | None = None,
+    fps: float | None = None,
 ) -> list[str]:
     """Return human-readable warnings, numbered by cue position (1-based, file order).
 
     Always: cues of the same style that overlap. Optionally: reading faster than ``max_cps``
     columns per second, a line wider than ``max_width`` columns (wide CJK characters count as 2),
     more than ``max_lines`` lines, a cue shown for less than ``min_duration`` seconds, or a cue
-    that starts less than ``min_gap`` seconds after the previous one (same style) ends.
+    that starts less than ``min_gap`` seconds after the previous one (same style) ends, or a start
+    or end more than a millisecond off a frame boundary at ``fps`` (fix with :func:`snap_cues`).
     """
     warnings: list[str] = []
     ordered = sorted(enumerate(cues, start=1), key=lambda item: (item[1].start, item[0]))
@@ -823,6 +827,14 @@ def validate_cues(
                 warnings.append(f"Cue {index} has a line {widest} columns wide (limit {max_width})")
         if max_lines is not None and len(lines) > max_lines:
             warnings.append(f"Cue {index} has {len(lines)} lines (limit {max_lines})")
+        if fps is not None:
+            off = [
+                name for name, t in (("start", cue.start), ("end", cue.end))
+                if abs(t * fps - round(t * fps)) / fps > 0.0015  # times are kept to the millisecond
+            ]
+            if off:
+                verb = "is" if len(off) == 1 else "are"
+                warnings.append(f"Cue {index} {' and '.join(off)} {verb} not on a frame at {fps:g} fps")
         if min_duration is not None and cue.duration < min_duration:
             warnings.append(f"Cue {index} is shown for {cue.duration:.2f}s (minimum {min_duration:g}s)")
     return warnings
