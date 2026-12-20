@@ -347,3 +347,34 @@ def test_one_sheet_feeds_both_soft_tracks(tmp_path: Path) -> None:
     )
     with pytest.raises(ProviderError, match="params.sheet_column must be a column name"):
         Orchestrator._run_subtitle_step(step, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("params", "reason"),
+    [
+        ({"cps": True}, "params.cps must be a number"),
+        ({"start": True}, "params.start must be a number of seconds"),
+        ({"title_duration": "x"}, "params.title_duration must be a number of seconds"),
+        ({"gap": "0.1"}, "params.gap must be a number of seconds"),
+        ({"min_duration": float("nan")}, "params.min_duration must be a number of seconds"),
+        ({"max_lines": 2.5}, "params.max_lines must be a whole number"),
+        ({"max_width": False}, "params.max_width must be a whole number"),
+    ],
+)
+def test_timing_params_are_checked_before_anything_runs(tmp_path: Path, params: dict, reason: str) -> None:
+    step = StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local",
+        model_id="local:ffmpeg-subtitle", inputs={"video": "v.mp4"}, params={"script": "Hi.", **params},
+    )
+    with pytest.raises(ProviderError, match=reason) as info:
+        Orchestrator._run_subtitle_step(step, tmp_path)
+    assert info.value.error_class == ErrorClass.PRE_SUBMIT
+
+
+def test_soft_tracks_accept_regional_language_tags() -> None:
+    from videofactory.subtitle_burn import iso639_2
+
+    assert [iso639_2(t) for t in ("pt-BR", "zh-Hant", "zh_TW", "en-US", "yue-HK")] == ["por", "zho", "zho", "eng", "yue"]
+    for bad in ("en-", "-en", "en--US", "x-"):
+        with pytest.raises(Exception, match="Unknown language"):
+            iso639_2(bad)

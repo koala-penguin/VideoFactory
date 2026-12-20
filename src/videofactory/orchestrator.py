@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 import threading
 import time
@@ -923,6 +924,16 @@ class Orchestrator:
         if not isinstance(video, str) or not video:
             raise _bad("inputs.video must name a video file or step output")
         timing_keys = ("cps", "min_duration", "max_duration", "gap", "max_width", "max_lines")
+        for key in ("start", "title_duration", "cps", "min_duration", "max_duration", "gap"):
+            val = p.get(key)
+            if val is not None and (
+                isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val)
+            ):
+                raise _bad(f"params.{key} must be a number of seconds" if key != "cps" else "params.cps must be a number")
+        for key in ("max_width", "max_lines"):
+            val = p.get(key)
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
+                raise _bad(f"params.{key} must be a whole number")
 
         def _load(subs_key: str, script_key: str, label: str, *, required: bool) -> list[Any] | None:
             subs_in = step.inputs.get(subs_key)

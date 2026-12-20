@@ -214,8 +214,15 @@ _LANG_2_TO_3 = {
 
 
 def iso639_2(lang: str) -> str:
-    """``ko`` or ``kor`` -> ``kor`` (the three-letter code MP4/MKV language tags use)."""
+    """``ko`` or ``kor`` -> ``kor`` (the three-letter code MP4/MKV language tags use).
+
+    A regional or script tag keeps its language: ``pt-BR`` -> ``por``, ``zh-Hant`` / ``zh_TW`` ->
+    ``zho``, ``en-US`` -> ``eng`` (the containers' language field has no room for the region).
+    """
     code = lang.strip().lower()
+    primary, sep, rest = code.replace("_", "-").partition("-")
+    if sep and primary and rest and all(part.isalnum() and part.isascii() for part in rest.split("-")):
+        code = primary
     if code in _LANG_2_TO_3:
         return _LANG_2_TO_3[code]
     if len(code) == 3 and code.isalpha() and code.isascii():
