@@ -360,3 +360,60 @@ def test_sentinel_openai_allowed_in_strict_mode(tmp_path: Path) -> None:
     assert db.is_circuit_broken("chatgpt_web")[0] is False
     db.close()
 
+
+def test_find_upload_input_skips_disabled_capture_input() -> None:
+    from videofactory.providers.base import ErrorClass, ProviderError
+    from videofactory.providers.chatgpt_web import (
+        CHATGPT_FILE_INPUT_SELECTOR,
+        CHATGPT_MULTI_FILE_INPUT_SELECTOR,
+        _find_upload_input,
+    )
+
+    class _FakeLoc:
+        def __init__(self, selector: str, present: bool) -> None:
+            self.selector = selector
+            self._present = present
+
+        @property
+        def first(self) -> _FakeLoc:
+            return self
+
+        async def count(self) -> int:
+            return 1 if self._present else 0
+
+    class _FakePage:
+        def __init__(self, available: set[str], *, enable_after: int = 0) -> None:
+            self._available = available
+            self._enable_after = enable_after
+            self._waits = 0
+
+        def locator(self, selector: str) -> _FakeLoc:
+            active = self._waits >= self._enable_after
+            return _FakeLoc(selector, active and selector in self._available)
+
+        async def wait_for_timeout(self, _ms: int) -> None:
+            self._waits += 1
+
+    # Multiple refs require an enabled non-capture [multiple] input.
+    page_multi = _FakePage({'input[type="file"]', CHATGPT_FILE_INPUT_SELECTOR, CHATGPT_MULTI_FILE_INPUT_SELECTOR})
+    loc_multi = asyncio.run(_find_upload_input(page_multi, multi=True, timeout_s=0.0))
+    assert loc_multi.selector == CHATGPT_MULTI_FILE_INPUT_SELECTOR
+
+    # Waits through React hydration when file inputs start disabled.
+    page_hydrating = _FakePage({CHATGPT_MULTI_FILE_INPUT_SELECTOR}, enable_after=2)
+    loc_hydrated = asyncio.run(_find_upload_input(page_hydrating, multi=True, timeout_s=2.0))
+    assert loc_hydrated.selector == CHATGPT_MULTI_FILE_INPUT_SELECTOR
+    assert page_hydrating._waits == 2
+
+    # Single ref falls back to enabled non-capture input when [multiple] is absent.
+    page_single = _FakePage({'input[type="file"]', CHATGPT_FILE_INPUT_SELECTOR})
+    loc_single = asyncio.run(_find_upload_input(page_single, multi=False, timeout_s=0.0))
+    assert loc_single.selector == CHATGPT_FILE_INPUT_SELECTOR
+
+    # Multi-ref raises clean PRE_SUBMIT ProviderError when only non-multiple or capture input exists.
+    with pytest.raises(ProviderError) as exc:
+        asyncio.run(_find_upload_input(page_single, multi=True, timeout_s=0.0))
+    assert exc.value.error_class == ErrorClass.PRE_SUBMIT
+    assert exc.value.charged == "no"
+
+
