@@ -27,6 +27,10 @@ from videofactory.subtitles import Cue, read_subtitles, strip_sdh
         ("(笑) 진짜?", "진짜?"),
         ("［음악］", None),
         ("- [sighs]\n- I know.", "I know."),  # a lone dialogue dash goes too
+        ("<i>[sighs]</i>", None),  # italic sound notes leave no empty tags behind
+        ("<i>(LAUGHS)</i> That's funny.", "That's funny."),
+        ("<i>[music]</i>\n<i>Hold on.</i>", "<i>Hold on.</i>"),
+        ("JOHN:\nWhere were you?", "Where were you?"),  # a label on its own line
     ],
 )
 def test_strip_sdh(text: str, kept: str | None) -> None:

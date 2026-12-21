@@ -115,7 +115,8 @@ def plain_cues(cues: Iterable[Cue]) -> list[Cue]:
 # Hearing-impaired (SDH) annotations: sound descriptions in brackets, music-note-only lines and
 # speaker labels in capitals ("JOHN:", "MAN ON PHONE:"); full-width brackets cover CJK files.
 _SDH_BRACKETS = re.compile(r"\[[^\[\]\n]*\]|\([^()\n]*\)|［[^［］\n]*］|（[^（）\n]*）")
-_SDH_SPEAKER = re.compile(r"^(-\s*)?[A-Z][A-Z0-9 .'&-]{0,30}[A-Z0-9.]:\s+")
+_SDH_SPEAKER = re.compile(r"^(-\s*)?[A-Z][A-Z0-9 .'&-]{0,30}[A-Z0-9.]:(?:\s+|$)")
+_SDH_EMPTY_TAG = re.compile(r"<(i|b|u|font)\b[^>]*>\s*</\1>", re.IGNORECASE)
 _SDH_MUSIC_ONLY = re.compile(r"^[-\s♪♫#*]*$")
 
 
@@ -132,9 +133,15 @@ def strip_sdh(cues: Iterable[Cue]) -> list[Cue]:
         lines = []
         for line in cue.text.splitlines():
             line = _SDH_BRACKETS.sub("", line)
+            # "<i>[sighs]</i>" leaves "<i></i>": drop formatting tags that no longer hold any text.
+            while True:
+                stripped = _SDH_EMPTY_TAG.sub("", line)
+                if stripped == line:
+                    break
+                line = stripped
             line = _SDH_SPEAKER.sub(lambda m: m.group(1) or "", line.strip())
             line = " ".join(line.split())
-            if line and not _SDH_MUSIC_ONLY.match(line):
+            if visible_text(line).strip() and not _SDH_MUSIC_ONLY.match(visible_text(line)):
                 lines.append(line)
         if len(lines) == 1 and lines[0].startswith("-"):
             lines[0] = lines[0].lstrip("- ").strip()
