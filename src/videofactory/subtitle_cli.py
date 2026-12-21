@@ -437,9 +437,14 @@ def _check_config(config_file: Path | None) -> tuple[Path | None, dict[str, floa
             known = ", ".join(k.replace("_", "-") for k in LINT_DEFAULTS)
             raise click.ClickException(f"{config_file}: unknown subtitle-check setting {raw!r} (known: {known})")
         whole = key in ("max_width", "max_lines")
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or (whole and not isinstance(value, int)):
+        if (
+            isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+            or value < 0 or (whole and not isinstance(value, int))
+        ):
             kind = "a whole number" if whole else "a number"
             raise click.ClickException(f"{config_file}: {raw} must be {kind} of 0 or more")
+        if key == "fps" and value > 240:  # same range as --fps
+            raise click.ClickException(f"{config_file}: {raw} must be 240 or less")
         out[key] = value
     return config_file, out
 _CHECKED_IN_FOLDERS = (".srt", ".ass", ".ssa", ".vtt")

@@ -455,6 +455,13 @@ def test_check_reads_limits_from_pyproject(tmp_path: Path, monkeypatch: pytest.M
     other.write_text("[tool.videofactory.subtitle-check]\nmax-cpm = 1\n", encoding="utf-8")
     bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
     assert bad.exit_code != 0 and "unknown subtitle-check setting 'max-cpm'" in bad.output
+    for bad_value, message in (("nan", "max-cps must be a number"), ("inf", "max-cps must be a number")):
+        other.write_text(f"[tool.videofactory.subtitle-check]\nmax-cps = {bad_value}\n", encoding="utf-8")
+        bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
+        assert bad.exit_code != 0 and message in bad.output
+    other.write_text("[tool.videofactory.subtitle-check]\nfps = 1000\n", encoding="utf-8")
+    bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
+    assert bad.exit_code != 0 and "fps must be 240 or less" in bad.output
     other.write_text("not = [toml", encoding="utf-8")
     bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
     assert bad.exit_code != 0 and "can't read it as TOML" in bad.output
