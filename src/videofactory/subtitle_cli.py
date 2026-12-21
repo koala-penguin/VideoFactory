@@ -6,6 +6,7 @@ import json
 import math
 import re
 import shutil
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -321,9 +322,14 @@ def subtitle_convert(
               help="json: one report for all FILES; github: workflow-command annotations for GitHub Actions.")
 @click.option("--column", default="text", show_default=True,
               help="For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).")
+@click.option("--config", "config_file", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
+              help="pyproject.toml whose [tool.videofactory.subtitle-check] table sets the limits "
+                   "(default: the nearest pyproject.toml from the current folder up).")
+@click.pass_context
 def subtitle_check(
-    files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float,
-    min_gap: float, fps: float, video: Path | None, out_format: str, column: str,
+    ctx: click.Context, files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int,
+    min_duration: float, min_gap: float, fps: float, video: Path | None, out_format: str, column: str,
+    config_file: Path | None,
 ) -> None:
     """Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
 
@@ -334,7 +340,26 @@ def subtitle_check(
     that start or end after the video's end are flagged too. `--format github` prints each problem
     as an error annotation, shown on the pull request's changed files. A folder stands for every
     .srt, .ass and .vtt file under it.
+
+    A project can keep its limits in pyproject.toml, so CI and everyone's machine check the same
+    way; options given on the command line still win:
+
+    \b
+    [tool.videofactory.subtitle-check]
+    max-cps = 17
+    min-gap = 0.083
+    fps = 24
     """
+    limits = {"max_cps": max_cps, "max_width": max_width, "max_lines": max_lines,
+              "min_duration": min_duration, "min_gap": min_gap, "fps": fps}
+    source, configured = _check_config(config_file)
+    for key, value in configured.items():
+        if ctx.get_parameter_source(key) == click.core.ParameterSource.DEFAULT:
+            limits[key] = value
+    if configured and out_format == "text":
+        click.echo(f"Limits from {source}: " + ", ".join(f"{k.replace('_', '-')} {v:g}" for k, v in configured.items()), err=True)
+    max_cps, max_width, max_lines = limits["max_cps"], int(limits["max_width"]), int(limits["max_lines"])
+    min_duration, min_gap, fps = limits["min_duration"], limits["min_gap"], limits["fps"]
     files = _expand_folders(files)
     failed = 0
     lengths: dict[Path, float] = {}
@@ -385,6 +410,38 @@ def subtitle_check(
 
 
 _CUE_REF = re.compile(r"^Cue (\d+)")
+_CONFIG_TABLE = ("tool", "videofactory", "subtitle-check")
+
+
+def _check_config(config_file: Path | None) -> tuple[Path | None, dict[str, float]]:
+    """Limits from ``[tool.videofactory.subtitle-check]`` in ``config_file`` or the nearest
+    pyproject.toml from the current folder up; keys use dashes (``max-cps``) like the options."""
+    if config_file is None:
+        here = Path.cwd().resolve()
+        config_file = next((d / "pyproject.toml" for d in (here, *here.parents) if (d / "pyproject.toml").is_file()), None)
+        if config_file is None:
+            return None, {}
+    try:
+        data = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise click.ClickException(f"{config_file}: can't read it as TOML ({exc})") from exc
+    table: Any = data
+    for key in _CONFIG_TABLE:
+        table = table.get(key, {}) if isinstance(table, dict) else {}
+    if not isinstance(table, dict):
+        raise click.ClickException(f"{config_file}: [{'.'.join(_CONFIG_TABLE)}] must be a table")
+    out: dict[str, float] = {}
+    for raw, value in table.items():
+        key = str(raw).replace("-", "_")
+        if key not in LINT_DEFAULTS:
+            known = ", ".join(k.replace("_", "-") for k in LINT_DEFAULTS)
+            raise click.ClickException(f"{config_file}: unknown subtitle-check setting {raw!r} (known: {known})")
+        whole = key in ("max_width", "max_lines")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or (whole and not isinstance(value, int)):
+            kind = "a whole number" if whole else "a number"
+            raise click.ClickException(f"{config_file}: {raw} must be {kind} of 0 or more")
+        out[key] = value
+    return config_file, out
 _CHECKED_IN_FOLDERS = (".srt", ".ass", ".ssa", ".vtt")
 
 

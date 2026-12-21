@@ -29,6 +29,19 @@ def _walk(cmd: click.Command, path: list[str]) -> list[tuple[list[str], click.Co
     return found
 
 
+def _markdown(doc: str) -> str:
+    """Help text as Markdown: a paragraph that click keeps unwrapped (it starts with a ``\\b``
+    line, e.g. a config example) becomes a fenced block, so its lines stay as written."""
+    paras = []
+    for para in doc.split("\n\n"):
+        lines = para.split("\n")
+        if lines and lines[0].strip() == "\b":
+            paras.append("```text\n" + "\n".join(lines[1:]) + "\n```")
+        else:
+            paras.append(para)
+    return "\n\n".join(paras)
+
+
 def render() -> str:
     parts = [HEADER]
     for path, cmd in _walk(main, ["vf"]):
@@ -40,7 +53,7 @@ def render() -> str:
         # cleandoc: Python 3.13 strips docstring indentation at compile time, 3.11/3.12 don't.
         doc = inspect.cleandoc(cmd.help or "")
         if doc:
-            parts.append(f"\n{click.unstyle(doc)}\n")
+            parts.append(f"\n{_markdown(click.unstyle(doc))}\n")
         parts.append(f"\n```text\n{usage}\n```\n")
         rows = []
         for param in cmd.get_params(ctx):

@@ -369,6 +369,16 @@ that start or end after the video's end are flagged too. `--format github` print
 as an error annotation, shown on the pull request's changed files. A folder stands for every
 .srt, .ass and .vtt file under it.
 
+A project can keep its limits in pyproject.toml, so CI and everyone's machine check the same
+way; options given on the command line still win:
+
+```text
+[tool.videofactory.subtitle-check]
+max-cps = 17
+min-gap = 0.083
+fps = 24
+```
+
 ```text
 vf subtitle check [OPTIONS] FILES...
 ```
@@ -385,6 +395,7 @@ vf subtitle check [OPTIONS] FILES...
 | `--video PATH` | Also flag cues that run past the end of this video. A folder matches each file to the video with the same name start (film.ko.srt -> film.mp4). |
 | `--format [text\|json\|github]` | json: one report for all FILES; github: workflow-command annotations for GitHub Actions.  [default: text] |
 | `--column TEXT` | For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).  [default: text] |
+| `--config FILE` | pyproject.toml whose [tool.videofactory.subtitle-check] table sets the limits (default: the nearest pyproject.toml from the current folder up). |
 | `--help` | Show this message and exit. |
 
 ## `vf subtitle convert`
