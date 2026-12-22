@@ -38,14 +38,17 @@ from .subtitles import (
     parse_script,
     parse_sheet,
     parse_time,
+    format_srt_time,
     plain_cues,
     read_subtitles,
     retime_cues,
+    rewrap_cues,
     shift_cues,
     snap_cues,
     stretch_cues,
     strip_sdh,
     subtitle_stats,
+    text_width,
     validate_cues,
     write_subtitles,
 )
@@ -193,6 +196,19 @@ def subtitle_build(
     _write(cues, out, fmt, width, height, font, max_cps=None)
 
 
+def _rewrap_and_report(cues: list[Cue], path: Path, max_width: int, max_lines: int) -> list[Cue]:
+    """Run ``rewrap_cues`` and say how many cues changed and which still don't fit."""
+    new = rewrap_cues(cues, max_width=max_width, max_lines=max_lines)
+    changed = sum(a.text != b.text for a, b in zip(cues, new))
+    click.echo(f"{path}: re-wrapped {changed} cue(s) to {max_lines} line(s) of {max_width} columns", err=True)
+    for index, cue in enumerate(new, start=1):
+        lines = cue.text.splitlines()
+        if len(lines) > max_lines or any(text_width(line) > max_width for line in lines):
+            click.echo(f"{path}: cue {index} ({format_srt_time(cue.start)}) still doesn't fit; shorten or split it",
+                       err=True)
+    return new
+
+
 @subtitle.command("convert")
 @click.argument("source", type=click.Path(exists=True, path_type=Path))
 @click.option("--out", "out_file", type=click.Path(dir_okay=False, path_type=Path), default=None,
@@ -211,6 +227,12 @@ def subtitle_build(
               help="Remove hearing-impaired notes: [sounds], (LAUGHS), speaker labels like JOHN: and music-only lines.")
 @click.option("--snap-fps", type=click.FloatRange(min=1, max=240), default=None,
               help="Move every start and end to the nearest frame at this rate, e.g. 24, 25 or 23.976.")
+@click.option("--rewrap", is_flag=True,
+              help="Re-break the lines of cues wider than --max-width or longer than --max-lines; cues that fit stay as they are.")
+@click.option("--max-width", default=int(LINT_DEFAULTS["max_width"]), show_default=True, type=click.IntRange(min=2),
+              help="With --rewrap: widest line in columns (CJK characters count 2).")
+@click.option("--max-lines", default=int(LINT_DEFAULTS["max_lines"]), show_default=True, type=click.IntRange(min=1),
+              help="With --rewrap: most lines per cue.")
 @_with_ass_options
 def subtitle_convert(
     source: Path,
@@ -223,6 +245,9 @@ def subtitle_convert(
     plain: bool,
     strip_sdh_notes: bool,
     snap_fps: float | None,
+    rewrap: bool,
+    max_width: int,
+    max_lines: int,
     width: int,
     height: int,
     font: str,
@@ -255,6 +280,8 @@ def subtitle_convert(
                 cues = plain_cues(cues)
             if snap_fps:
                 cues = snap_cues(cues, snap_fps)
+            if rewrap:
+                cues = _rewrap_and_report(cues, path, max_width, max_lines)
             if lint:
                 problems = lint_cues(cues)
                 for problem in problems:
@@ -281,7 +308,8 @@ def subtitle_convert(
     fmt = out_file.suffix.lower()[1:]
     if f".{fmt}" not in SUBTITLE_SUFFIXES:
         raise click.BadParameter("output must end in .srt, .ass or .vtt", param_hint="--out")
-    if out_file.resolve() == source.resolve() and shift == 0 and not plain and not snap_fps and not strip_sdh_notes:
+    changes = shift != 0 or plain or snap_fps or strip_sdh_notes or rewrap
+    if out_file.resolve() == source.resolve() and not changes:
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     if shift:
         cues = shift_cues(cues, shift)
@@ -291,6 +319,8 @@ def subtitle_convert(
         cues = plain_cues(cues)
     if snap_fps:
         cues = snap_cues(cues, snap_fps)
+    if rewrap:
+        cues = _rewrap_and_report(cues, source, max_width, max_lines)
     if lint:
         problems = lint_cues(cues)
         for problem in problems:

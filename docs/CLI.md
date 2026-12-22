@@ -421,6 +421,9 @@ vf subtitle convert [OPTIONS] SOURCE
 | `--plain` | Drop styling: <i>/<font> tags and title/top positions (for platforms that reject them). |
 | `--strip-sdh` | Remove hearing-impaired notes: [sounds], (LAUGHS), speaker labels like JOHN: and music-only lines. |
 | `--snap-fps FLOAT RANGE` | Move every start and end to the nearest frame at this rate, e.g. 24, 25 or 23.976.  [1<=x<=240] |
+| `--rewrap` | Re-break the lines of cues wider than --max-width or longer than --max-lines; cues that fit stay as they are. |
+| `--max-width INTEGER RANGE` | With --rewrap: widest line in columns (CJK characters count 2).  [default: 42; x>=2] |
+| `--max-lines INTEGER RANGE` | With --rewrap: most lines per cue.  [default: 2; x>=1] |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |

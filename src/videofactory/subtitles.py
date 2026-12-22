@@ -260,6 +260,58 @@ def wrap_text(
     return lines
 
 
+_DIALOGUE_LINE = re.compile(r"^-(?!-|\d)")
+
+
+def _rewrap_join(lines: Sequence[str]) -> str:
+    """Join a cue's lines into one paragraph: no space between two CJK (non-Hangul) characters."""
+    out = ""
+    for line in lines:
+        if not out:
+            out = line
+            continue
+        left, right = visible_text(out).rstrip()[-1:], visible_text(line).lstrip()[:1]
+        cjk = left and right and _is_wide(left) and _is_wide(right) and not (_is_hangul(left) or _is_hangul(right))
+        out += ("" if cjk else " ") + line
+    return out
+
+
+def _fits(text: str, max_width: int, max_lines: int) -> bool:
+    lines = text.splitlines()
+    return len(lines) <= max_lines and all(text_width(line) <= max_width for line in lines)
+
+
+def rewrap_cues(
+    cues: Iterable[Cue],
+    max_width: int = DEFAULT_MAX_WIDTH,
+    max_lines: int = DEFAULT_MAX_LINES,
+) -> list[Cue]:
+    """Re-break the lines of cues that are too wide or have too many lines.
+
+    A cue whose lines already fit is left exactly as it is, so an editor's line breaks survive.
+    Otherwise its lines are joined and wrapped again with :func:`wrap_text` (balanced two-line
+    split, CJK-aware widths). A cue is left unchanged when the new lines still would not fit (the
+    text is too long for ``max_lines`` lines: shorten or split it), when it is a dialogue cue
+    (two or more lines starting with ``-``, one per speaker), or when its formatting holds spaces
+    (``<font color="red">``, ``{\\pos(1, 2)}``), which wrapping could cut in half.
+    """
+    if max_width < 2 or max_lines < 1:
+        raise SubtitleError("max_width must be >= 2 and max_lines >= 1")
+    out = []
+    for cue in cues:
+        lines = [line.strip() for line in cue.text.splitlines() if line.strip()]
+        if (
+            _fits(cue.text, max_width, max_lines)
+            or any(re.search(r"\s", tag) for tag in _MARKUP.findall(cue.text))
+            or (len(lines) > 1 and sum(bool(_DIALOGUE_LINE.match(visible_text(line))) for line in lines) > 1)
+        ):
+            out.append(cue)
+            continue
+        text = "\n".join(wrap_text(_rewrap_join(lines), max_width=max_width, max_lines=max_lines))
+        out.append(replace(cue, text=text) if _fits(text, max_width, max_lines) else cue)
+    return out
+
+
 # --------------------------------------------------------------------------------------------
 # Auto-timing
 # --------------------------------------------------------------------------------------------
