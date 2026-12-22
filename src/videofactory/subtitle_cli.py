@@ -353,11 +353,13 @@ def subtitle_check(
     limits = {"max_cps": max_cps, "max_width": max_width, "max_lines": max_lines,
               "min_duration": min_duration, "min_gap": min_gap, "fps": fps}
     source, configured = _check_config(config_file)
+    applied: dict[str, float] = {}
     for key, value in configured.items():
         if ctx.get_parameter_source(key) == click.core.ParameterSource.DEFAULT:
             limits[key] = value
-    if configured and out_format == "text":
-        click.echo(f"Limits from {source}: " + ", ".join(f"{k.replace('_', '-')} {v:g}" for k, v in configured.items()), err=True)
+            applied[key] = value
+    if applied and out_format == "text":
+        click.echo(f"Limits from {source}: " + ", ".join(f"{k.replace('_', '-')} {v:g}" for k, v in applied.items()), err=True)
     max_cps, max_width, max_lines = limits["max_cps"], int(limits["max_width"]), int(limits["max_lines"])
     min_duration, min_gap, fps = limits["min_duration"], limits["min_gap"], limits["fps"]
     files = _expand_folders(files)
@@ -436,6 +438,8 @@ def _check_config(config_file: Path | None) -> tuple[Path | None, dict[str, floa
         if key not in LINT_DEFAULTS:
             known = ", ".join(k.replace("_", "-") for k in LINT_DEFAULTS)
             raise click.ClickException(f"{config_file}: unknown subtitle-check setting {raw!r} (known: {known})")
+        if key in out:
+            raise click.ClickException(f"{config_file}: duplicate subtitle-check setting {raw!r}")
         whole = key in ("max_width", "max_lines")
         if (
             isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)

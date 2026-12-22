@@ -446,7 +446,8 @@ def test_check_reads_limits_from_pyproject(tmp_path: Path, monkeypatch: pytest.M
     result = runner.invoke(main, ["subtitle", "check", "a.srt"])
     assert result.exit_code == 1
     assert "reads at 5.5 columns/s (limit 5)" in result.output and "not on a frame at 25 fps" in result.output
-    assert runner.invoke(main, ["subtitle", "check", "a.srt", "--max-cps", "20", "--fps", "0"]).exit_code == 0
+    overridden = runner.invoke(main, ["subtitle", "check", "a.srt", "--max-cps", "20", "--fps", "0"])
+    assert overridden.exit_code == 0 and "Limits from" not in overridden.output
 
     other = tmp_path / "strict.toml"
     other.write_text("[tool.videofactory.subtitle-check]\nmax-lines = 2.5\n", encoding="utf-8")
@@ -455,6 +456,9 @@ def test_check_reads_limits_from_pyproject(tmp_path: Path, monkeypatch: pytest.M
     other.write_text("[tool.videofactory.subtitle-check]\nmax-cpm = 1\n", encoding="utf-8")
     bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
     assert bad.exit_code != 0 and "unknown subtitle-check setting 'max-cpm'" in bad.output
+    other.write_text("[tool.videofactory.subtitle-check]\nmax-cps = 17\nmax_cps = 20\n", encoding="utf-8")
+    bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
+    assert bad.exit_code != 0 and "duplicate subtitle-check setting" in bad.output
     for bad_value, message in (("nan", "max-cps must be a number"), ("inf", "max-cps must be a number")):
         other.write_text(f"[tool.videofactory.subtitle-check]\nmax-cps = {bad_value}\n", encoding="utf-8")
         bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])

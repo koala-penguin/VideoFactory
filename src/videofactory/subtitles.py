@@ -115,9 +115,22 @@ def plain_cues(cues: Iterable[Cue]) -> list[Cue]:
 # Hearing-impaired (SDH) annotations: sound descriptions in brackets, music-note-only lines and
 # speaker labels in capitals ("JOHN:", "MAN ON PHONE:"); full-width brackets cover CJK files.
 _SDH_BRACKETS = re.compile(r"\[[^\[\]\n]*\]|\([^()\n]*\)|［[^［］\n]*］|（[^（）\n]*）")
-_SDH_SPEAKER = re.compile(r"^(-\s*)?[A-Z][A-Z0-9 .'&-]{0,30}[A-Z0-9.]:(?:\s+|$)")
-_SDH_EMPTY_TAG = re.compile(r"<(i|b|u|font)\b[^>]*>\s*</\1>", re.IGNORECASE)
-_SDH_MUSIC_ONLY = re.compile(r"^[-\s♪♫#*]*$")
+_SDH_OPEN_TAGS = r"(?:(?:<(?:i|b|u|s|font)(?:\s[^<>]*)?>|\{\\[^{}]*\})\s*)*"
+_SDH_SPEAKER = re.compile(
+    rf"^(-\s*)?({_SDH_OPEN_TAGS})[A-Z][A-Z0-9 .'&-]{{0,30}}[A-Z0-9.]:(?:\s+|(?=</(?:i|b|u|s|font)>|$))"
+)
+_SDH_EMPTY_TAG = re.compile(r"<(i|b|u|s|font)\b[^>]*>\s*</\1>", re.IGNORECASE)
+_SDH_MUSIC_ONLY = re.compile(r"^[-\s♩♪♫♬#*]*$")
+_SDH_LONE_DASH = re.compile(r"^-(?!-|\d)\s*")
+
+
+def _drop_empty_tags(line: str) -> str:
+    """Drop formatting tags left empty after removing SDH text (e.g. ``<i></i>``)."""
+    while True:
+        stripped = _SDH_EMPTY_TAG.sub("", line)
+        if stripped == line:
+            return line
+        line = stripped
 
 
 def strip_sdh(cues: Iterable[Cue]) -> list[Cue]:
@@ -126,25 +139,24 @@ def strip_sdh(cues: Iterable[Cue]) -> list[Cue]:
     Removes sound descriptions in brackets (``[door slams]``, ``(LAUGHS)``, ``（笑）``), speaker
     labels in capitals at the start of a line (``JOHN:``) and lines that are only music notes.
     Spoken text, lyrics and dialogue dashes stay; a cue left with no words is dropped, and a lone
-    dialogue dash on a cue that kept one line is removed.
+    dialogue dash left when another line of a multi-line cue was removed is cleaned up.
     """
     out = []
     for cue in cues:
+        raw_lines = cue.text.splitlines()
         lines = []
-        for line in cue.text.splitlines():
-            line = _SDH_BRACKETS.sub("", line)
-            # "<i>[sighs]</i>" leaves "<i></i>": drop formatting tags that no longer hold any text.
-            while True:
-                stripped = _SDH_EMPTY_TAG.sub("", line)
-                if stripped == line:
-                    break
-                line = stripped
-            line = _SDH_SPEAKER.sub(lambda m: m.group(1) or "", line.strip())
+        for line in raw_lines:
+            line = _drop_empty_tags(_SDH_BRACKETS.sub("", line))
+            line = _SDH_SPEAKER.sub(
+                lambda m: f"{m.group(1) or ''}{(m.group(2) or '').rstrip()}",
+                line.strip(),
+            )
+            line = _drop_empty_tags(line)
             line = " ".join(line.split())
             if visible_text(line).strip() and not _SDH_MUSIC_ONLY.match(visible_text(line)):
                 lines.append(line)
-        if len(lines) == 1 and lines[0].startswith("-"):
-            lines[0] = lines[0].lstrip("- ").strip()
+        if len(raw_lines) > 1 and len(lines) == 1:
+            lines[0] = _SDH_LONE_DASH.sub("", lines[0]).strip()
         text = "\n".join(line for line in lines if line)
         if text:
             out.append(replace(cue, text=text))
