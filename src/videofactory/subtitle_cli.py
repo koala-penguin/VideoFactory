@@ -6,6 +6,7 @@ import json
 import math
 import re
 import shutil
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,7 @@ from .subtitles import (
     shift_cues,
     snap_cues,
     stretch_cues,
+    strip_sdh,
     subtitle_stats,
     validate_cues,
     write_subtitles,
@@ -205,6 +207,8 @@ def subtitle_build(
               help="Run the `vf subtitle check` limits on the result and write nothing if any fail.")
 @click.option("--plain", is_flag=True,
               help="Drop styling: <i>/<font> tags and title/top positions (for platforms that reject them).")
+@click.option("--strip-sdh", "strip_sdh_notes", is_flag=True,
+              help="Remove hearing-impaired notes: [sounds], (LAUGHS), speaker labels like JOHN: and music-only lines.")
 @click.option("--snap-fps", type=click.FloatRange(min=1, max=240), default=None,
               help="Move every start and end to the nearest frame at this rate, e.g. 24, 25 or 23.976.")
 @_with_ass_options
@@ -217,6 +221,7 @@ def subtitle_convert(
     max_cps: float | None,
     lint: bool,
     plain: bool,
+    strip_sdh_notes: bool,
     snap_fps: float | None,
     width: int,
     height: int,
@@ -244,6 +249,8 @@ def subtitle_convert(
             cues = _read_or_fail(path)
             if shift:
                 cues = shift_cues(cues, shift)
+            if strip_sdh_notes:
+                cues = strip_sdh(cues)
             if plain:
                 cues = plain_cues(cues)
             if snap_fps:
@@ -274,10 +281,12 @@ def subtitle_convert(
     fmt = out_file.suffix.lower()[1:]
     if f".{fmt}" not in SUBTITLE_SUFFIXES:
         raise click.BadParameter("output must end in .srt, .ass or .vtt", param_hint="--out")
-    if out_file.resolve() == source.resolve() and shift == 0 and not plain and not snap_fps:
+    if out_file.resolve() == source.resolve() and shift == 0 and not plain and not snap_fps and not strip_sdh_notes:
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
     if shift:
         cues = shift_cues(cues, shift)
+    if strip_sdh_notes:
+        cues = strip_sdh(cues)
     if plain:
         cues = plain_cues(cues)
     if snap_fps:
@@ -313,9 +322,14 @@ def subtitle_convert(
               help="json: one report for all FILES; github: workflow-command annotations for GitHub Actions.")
 @click.option("--column", default="text", show_default=True,
               help="For .csv/.tsv sheets: the column to check, e.g. translation (does it read in the same time?).")
+@click.option("--config", "config_file", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
+              help="pyproject.toml whose [tool.videofactory.subtitle-check] table sets the limits "
+                   "(default: the nearest pyproject.toml from the current folder up).")
+@click.pass_context
 def subtitle_check(
-    files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int, min_duration: float,
-    min_gap: float, fps: float, video: Path | None, out_format: str, column: str,
+    ctx: click.Context, files: tuple[Path, ...], max_cps: float, max_width: int, max_lines: int,
+    min_duration: float, min_gap: float, fps: float, video: Path | None, out_format: str, column: str,
+    config_file: Path | None,
 ) -> None:
     """Lint subtitle FILES: overlaps, reading speed, line width, line count and flash cues.
 
@@ -326,7 +340,28 @@ def subtitle_check(
     that start or end after the video's end are flagged too. `--format github` prints each problem
     as an error annotation, shown on the pull request's changed files. A folder stands for every
     .srt, .ass and .vtt file under it.
+
+    A project can keep its limits in pyproject.toml, so CI and everyone's machine check the same
+    way; options given on the command line still win:
+
+    \b
+    [tool.videofactory.subtitle-check]
+    max-cps = 17
+    min-gap = 0.083
+    fps = 24
     """
+    limits = {"max_cps": max_cps, "max_width": max_width, "max_lines": max_lines,
+              "min_duration": min_duration, "min_gap": min_gap, "fps": fps}
+    source, configured = _check_config(config_file)
+    applied: dict[str, float] = {}
+    for key, value in configured.items():
+        if ctx.get_parameter_source(key) == click.core.ParameterSource.DEFAULT:
+            limits[key] = value
+            applied[key] = value
+    if applied and out_format == "text":
+        click.echo(f"Limits from {source}: " + ", ".join(f"{k.replace('_', '-')} {v:g}" for k, v in applied.items()), err=True)
+    max_cps, max_width, max_lines = limits["max_cps"], int(limits["max_width"]), int(limits["max_lines"])
+    min_duration, min_gap, fps = limits["min_duration"], limits["min_gap"], limits["fps"]
     files = _expand_folders(files)
     failed = 0
     lengths: dict[Path, float] = {}
@@ -377,6 +412,45 @@ def subtitle_check(
 
 
 _CUE_REF = re.compile(r"^Cue (\d+)")
+_CONFIG_TABLE = ("tool", "videofactory", "subtitle-check")
+
+
+def _check_config(config_file: Path | None) -> tuple[Path | None, dict[str, float]]:
+    """Limits from ``[tool.videofactory.subtitle-check]`` in ``config_file`` or the nearest
+    pyproject.toml from the current folder up; keys use dashes (``max-cps``) like the options."""
+    if config_file is None:
+        here = Path.cwd().resolve()
+        config_file = next((d / "pyproject.toml" for d in (here, *here.parents) if (d / "pyproject.toml").is_file()), None)
+        if config_file is None:
+            return None, {}
+    try:
+        data = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise click.ClickException(f"{config_file}: can't read it as TOML ({exc})") from exc
+    table: Any = data
+    for key in _CONFIG_TABLE:
+        table = table.get(key, {}) if isinstance(table, dict) else {}
+    if not isinstance(table, dict):
+        raise click.ClickException(f"{config_file}: [{'.'.join(_CONFIG_TABLE)}] must be a table")
+    out: dict[str, float] = {}
+    for raw, value in table.items():
+        key = str(raw).replace("-", "_")
+        if key not in LINT_DEFAULTS:
+            known = ", ".join(k.replace("_", "-") for k in LINT_DEFAULTS)
+            raise click.ClickException(f"{config_file}: unknown subtitle-check setting {raw!r} (known: {known})")
+        if key in out:
+            raise click.ClickException(f"{config_file}: duplicate subtitle-check setting {raw!r}")
+        whole = key in ("max_width", "max_lines")
+        if (
+            isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+            or value < 0 or (whole and not isinstance(value, int))
+        ):
+            kind = "a whole number" if whole else "a number"
+            raise click.ClickException(f"{config_file}: {raw} must be {kind} of 0 or more")
+        if key == "fps" and value > 240:  # same range as --fps
+            raise click.ClickException(f"{config_file}: {raw} must be 240 or less")
+        out[key] = value
+    return config_file, out
 _CHECKED_IN_FOLDERS = (".srt", ".ass", ".ssa", ".vtt")
 
 

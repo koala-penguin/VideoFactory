@@ -430,3 +430,42 @@ def test_check_frame_boundaries(tmp_path: Path) -> None:
     assert bad.exit_code == 1 and "not on a frame at 25 fps" in bad.output
     runner.invoke(main, ["subtitle", "convert", str(src), "--snap-fps", "25", "--out", str(tmp_path / "b.srt")])
     assert runner.invoke(main, ["subtitle", "check", str(tmp_path / "b.srt"), "--fps", "25"]).exit_code == 0
+
+
+def test_check_reads_limits_from_pyproject(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = tmp_path / "film"
+    (project / "subs").mkdir(parents=True)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "film"\n\n[tool.videofactory.subtitle-check]\nmax-cps = 5\nfps = 25\n', encoding="utf-8"
+    )
+    srt = project / "subs" / "a.srt"
+    srt.write_text("1\n00:00:01,010 --> 00:00:03,000\nHello there.\n", encoding="utf-8")
+    monkeypatch.chdir(project / "subs")  # the nearest pyproject.toml is one folder up
+    runner = CliRunner()
+
+    result = runner.invoke(main, ["subtitle", "check", "a.srt"])
+    assert result.exit_code == 1
+    assert "reads at 5.5 columns/s (limit 5)" in result.output and "not on a frame at 25 fps" in result.output
+    overridden = runner.invoke(main, ["subtitle", "check", "a.srt", "--max-cps", "20", "--fps", "0"])
+    assert overridden.exit_code == 0 and "Limits from" not in overridden.output
+
+    other = tmp_path / "strict.toml"
+    other.write_text("[tool.videofactory.subtitle-check]\nmax-lines = 2.5\n", encoding="utf-8")
+    bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
+    assert bad.exit_code != 0 and "max-lines must be a whole number" in bad.output
+    other.write_text("[tool.videofactory.subtitle-check]\nmax-cpm = 1\n", encoding="utf-8")
+    bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
+    assert bad.exit_code != 0 and "unknown subtitle-check setting 'max-cpm'" in bad.output
+    other.write_text("[tool.videofactory.subtitle-check]\nmax-cps = 17\nmax_cps = 20\n", encoding="utf-8")
+    bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
+    assert bad.exit_code != 0 and "duplicate subtitle-check setting" in bad.output
+    for bad_value, message in (("nan", "max-cps must be a number"), ("inf", "max-cps must be a number")):
+        other.write_text(f"[tool.videofactory.subtitle-check]\nmax-cps = {bad_value}\n", encoding="utf-8")
+        bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
+        assert bad.exit_code != 0 and message in bad.output
+    other.write_text("[tool.videofactory.subtitle-check]\nfps = 1000\n", encoding="utf-8")
+    bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
+    assert bad.exit_code != 0 and "fps must be 240 or less" in bad.output
+    other.write_text("not = [toml", encoding="utf-8")
+    bad = runner.invoke(main, ["subtitle", "check", "a.srt", "--config", str(other)])
+    assert bad.exit_code != 0 and "can't read it as TOML" in bad.output

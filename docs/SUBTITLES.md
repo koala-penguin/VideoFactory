@@ -86,6 +86,7 @@ vf subtitle convert film.ko.ass --out film.ko.srt --shift -1.5   # 1.5 s earlier
 vf subtitle convert film.ko.srt --max-cps 17             # warn about subtitles that read too fast
 vf subtitle convert subs --to vtt --out-dir web           # a whole folder, keeping subfolders
 vf subtitle convert film.ko.srt --plain --out film.ko.plain.srt   # no <i> tags or {\an7} positions
+vf subtitle convert film.en.sdh.srt --strip-sdh --out film.en.srt  # drop [sounds], (LAUGHS), JOHN: labels
 vf subtitle convert film.ko.srt --snap-fps 24 --out film.ko.24.srt  # every change on a frame boundary
 ```
 
@@ -106,6 +107,16 @@ vf subtitle check film.ko.srt --fps 24                        # every start and 
 ```
 
 `vf subtitle build --lint` runs the same limits on new subtitles and writes nothing if any fail.
+
+A project can keep its limits in `pyproject.toml`, so CI and everyone's machine check the same way
+(options on the command line still win; `--config FILE` reads another file):
+
+```toml
+[tool.videofactory.subtitle-check]
+max-cps = 17
+min-gap = 0.083
+fps = 24
+```
 
 `vf subtitle fix film.ko.srt` repairs what it can without moving any start time and writes
 `film.ko.fixed.srt`: a cue that runs into the next one ends `--gap` (0.12 s) before it, and a cue
@@ -249,4 +260,4 @@ write_subtitles(cues, "film.ko.ass", width=1920, height=1080, font="Malgun Gothi
 burn_subtitles("final.mp4", "film.ko.ass", "final.ko.mp4", font="Malgun Gothic")
 ```
 
-Other helpers: `snap_cues`, `plain_cues`, `visible_text`, `parse_sheet` / `sheet_to_script` / `cues_to_sheet` (dialogue sheets), `auto_time`, `wrap_text`, `text_width`, `location_title`, `shift_cues`, `validate_cues`, `parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`.
+Other helpers: `strip_sdh`, `snap_cues`, `plain_cues`, `visible_text`, `parse_sheet` / `sheet_to_script` / `cues_to_sheet` (dialogue sheets), `auto_time`, `wrap_text`, `text_width`, `location_title`, `shift_cues`, `validate_cues`, `parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`.
