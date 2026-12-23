@@ -267,4 +267,4 @@ write_subtitles(cues, "film.ko.ass", width=1920, height=1080, font="Malgun Gothi
 burn_subtitles("final.mp4", "film.ko.ass", "final.ko.mp4", font="Malgun Gothic")
 ```
 
-Other helpers: `strip_sdh`, `snap_cues`, `plain_cues`, `visible_text`, `parse_sheet` / `sheet_to_script` / `cues_to_sheet` (dialogue sheets), `auto_time`, `wrap_text`, `text_width`, `location_title`, `shift_cues`, `validate_cues`, `parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`.
+Other helpers: `rewrap_cues`, `strip_sdh`, `snap_cues`, `plain_cues`, `visible_text`, `parse_sheet` / `sheet_to_script` / `cues_to_sheet` (dialogue sheets), `auto_time`, `wrap_text`, `text_width`, `location_title`, `shift_cues`, `validate_cues`, `parse_srt`/`to_srt`, `parse_ass`/`to_ass`, `read_subtitles`.

@@ -46,14 +46,23 @@ def test_italics_spanning_lines_survive() -> None:
     assert all(text_width(line) <= 42 for line in cue.text.splitlines())
 
 
+def test_cjk_inline_tags_do_not_orphan_at_line_breaks() -> None:
+    (cue,) = rewrap_cues([Cue(0, 4, "<i>今日は雨が降って</i><b>いますので傘を持って行きます</b>")], max_width=24)
+    lines = cue.text.splitlines()
+    assert len(lines) == 2
+    assert not lines[0].endswith(("<i>", "<b>")) and not lines[1].startswith(("</i>", "</b>"))
+    assert all(text_width(line) <= 24 for line in lines)
+
+
 @pytest.mark.parametrize(
     "text",
     [
         "- Are you coming with us to the harbour tonight?\n- No, I have to stay here and wait for her.",
+        "Are you coming with us to the harbour tonight?\n- No, I have to stay here.",
         f'<font color="red">{LONG}</font>',
         "One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen.",
     ],
-    ids=["dialogue", "tag-with-spaces", "too-long"],
+    ids=["dialogue", "dialogue-second-speaker-dash", "tag-with-spaces", "too-long"],
 )
 def test_cues_that_cannot_be_rewrapped_safely_are_left_alone(text: str) -> None:
     cue = Cue(0, 4, text)
@@ -82,3 +91,18 @@ def test_convert_rewrap_writes_fixed_file_and_reports(tmp_path: Path) -> None:
     # Re-wrapping in place is allowed, since it changes the file.
     same = CliRunner().invoke(main, ["subtitle", "convert", str(src), "--rewrap", "--out", str(src)])
     assert same.exit_code == 0, same.output
+
+    # --lint uses the same --max-width / --max-lines limits as --rewrap.
+    wide_src = tmp_path / "wide.srt"
+    wide_src.write_text(to_srt([Cue(0, 6, "This single subtitle line is forty-six cols.")]), encoding="utf-8")
+    wide_out = tmp_path / "wide.out.srt"
+    ok = CliRunner().invoke(
+        main, ["subtitle", "convert", str(wide_src), "--rewrap", "--max-width", "50", "--lint", "--out", str(wide_out)]
+    )
+    assert ok.exit_code == 0, ok.output
+    tight_out = tmp_path / "tight.out.srt"
+    fail = CliRunner().invoke(
+        main,
+        ["subtitle", "convert", str(wide_src), "--rewrap", "--max-width", "20", "--max-lines", "1", "--lint", "--out", str(tight_out)],
+    )
+    assert fail.exit_code != 0 and not tight_out.exists()

@@ -194,14 +194,40 @@ def _tokenize(text: str) -> list[tuple[str, bool]]:
                 buf += ch
         if buf:
             tokens.append((buf, space_before))
-    # Keep closing punctuation attached to the token before it (no line may start with it).
+    # Keep closing punctuation and zero-width closing tags attached to the previous token,
+    # and zero-width opening tags attached to the next token so wrapping never orphans a tag.
     merged: list[tuple[str, bool]] = []
+    pending_prefix = ""
+    pending_sp = False
     for tok, sp in tokens:
-        if merged and not sp and all(ch in _NO_LINE_START for ch in tok):
+        if not visible_text(tok):
+            closing = re.match(r"^(?:</[^>]+>)+", tok)
+            if closing and merged and not sp:
+                prev, prev_sp = merged[-1]
+                merged[-1] = (prev + closing.group(0), prev_sp)
+                tok = tok[closing.end() :]
+                if not tok:
+                    continue
+            if not pending_prefix:
+                pending_sp = sp
+            pending_prefix += tok
+            continue
+        if merged and not sp and not pending_prefix and all(ch in _NO_LINE_START for ch in tok):
             prev, prev_sp = merged[-1]
             merged[-1] = (prev + tok, prev_sp)
         else:
+            if pending_prefix:
+                tok = pending_prefix + tok
+                sp = pending_sp
+                pending_prefix = ""
+                pending_sp = False
             merged.append((tok, sp))
+    if pending_prefix:
+        if merged:
+            prev, prev_sp = merged[-1]
+            merged[-1] = (prev + pending_prefix, prev_sp)
+        else:
+            merged.append((pending_prefix, pending_sp))
     return merged
 
 
@@ -303,7 +329,7 @@ def rewrap_cues(
         if (
             _fits(cue.text, max_width, max_lines)
             or any(re.search(r"\s", tag) for tag in _MARKUP.findall(cue.text))
-            or (len(lines) > 1 and sum(bool(_DIALOGUE_LINE.match(visible_text(line))) for line in lines) > 1)
+            or any(_DIALOGUE_LINE.match(visible_text(line)) for line in lines[1:])
         ):
             out.append(cue)
             continue

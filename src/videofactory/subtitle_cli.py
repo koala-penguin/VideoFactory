@@ -199,7 +199,7 @@ def subtitle_build(
 def _rewrap_and_report(cues: list[Cue], path: Path, max_width: int, max_lines: int) -> list[Cue]:
     """Run ``rewrap_cues`` and say how many cues changed and which still don't fit."""
     new = rewrap_cues(cues, max_width=max_width, max_lines=max_lines)
-    changed = sum(a.text != b.text for a, b in zip(cues, new))
+    changed = sum(a.text != b.text for a, b in zip(cues, new, strict=True))
     click.echo(f"{path}: re-wrapped {changed} cue(s) to {max_lines} line(s) of {max_width} columns", err=True)
     for index, cue in enumerate(new, start=1):
         lines = cue.text.splitlines()
@@ -283,7 +283,7 @@ def subtitle_convert(
             if rewrap:
                 cues = _rewrap_and_report(cues, path, max_width, max_lines)
             if lint:
-                problems = lint_cues(cues)
+                problems = lint_cues(cues, max_width=max_width, max_lines=max_lines)
                 for problem in problems:
                     click.echo(f"{path}: {problem}", err=True)
                 if problems:
@@ -322,7 +322,7 @@ def subtitle_convert(
     if rewrap:
         cues = _rewrap_and_report(cues, source, max_width, max_lines)
     if lint:
-        problems = lint_cues(cues)
+        problems = lint_cues(cues, max_width=max_width, max_lines=max_lines)
         for problem in problems:
             click.echo(f"{source}: {problem}", err=True)
         if problems:
