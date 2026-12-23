@@ -21,11 +21,19 @@ description: >-
      - Explicitly state on both the character sheet and every `has_character: true` video step that the character/reference is **completely fictional** (`Original fictional AI-generated character, not depicting any real person, celebrity, or public figure` — auto-injected by `manifest.py`/`orchestrator.py`).
    - **NEVER use `edge-tts`** (`vf tts` or `gflow audio narrate --provider edge`): generate voice, dialogue, and soundscape natively inside video AI prompts (see § Native Video AI Audio & Voice Prompting below).
    - Omit `duration` on `flow` video steps unless required by a model whose UI cohort explicitly exposes it.
+   - **Character Video Prompting Guardrails**:
+     - For two-character conversations/salutes, add an explicit `STRICT EYELINE & BLOCKING` lock stating exact left/right facing directions (`A on left faces strictly RIGHT toward B; B on right faces strictly LEFT toward A — NEVER turn torso, head, or gaze toward the camera`).
+     - Never use mount-implied verbs (e.g., `"spurring past"`, `"galloping off"`) for characters standing on foot — Veo/Omni can morph horse limbs onto them.
+     - For precision physical action (e.g., archery, blade exchange), split into tight 3/4 medium-close single-beat shots instead of cramming two beats into one wide shot.
+   - On `flow:omni-1.2`, prefer `inputs.refs` (`gflow video r2v`, including profile sheets + keyframe) over `inputs.image` (`gflow video i2v`), which has timed out at 600s without returning a signed URL.
 3. **Preview Plan (0 spend)**:
    - Run `vf plan <project.yaml>`.
 4. **Execute & Verify**:
+   - **Inspect 0-credit images first**: run profile sheets and keyframes before metered video steps and visually verify text-free layout, identity consistency, and eyelines before spending video credits.
    - Run `vf run <project.yaml>`.
-   - Inspect `vf status --project <name>`, run `ffprobe` on final MP4 outputs, and check `gflow credits user -o json`.
+   - **Mandatory Clip & Subtitle QA**: for every newly generated video clip, run `ffprobe`, `ffmpeg -af volumedetect -f null -`, and visually inspect a **12-frame contact sheet** (`0.3s` to `duration - 0.2s` with timestamps) for eyeline, anatomy/morphing, and continuity. After burning subtitles, visually inspect representative subtitled frames.
+   - **Preserve Versioned Archives**: when extending a film, write/copy to a new versioned file (e.g., `*_40cuts.mp4`) and leave all earlier `*_Ncuts.mp4` archives untouched.
+   - Inspect `vf status --project <name>` and check remaining Flow credits via `gflow credits list`.
 
 ## Native Video AI Audio & Voice Prompting (No Edge TTS)
 
@@ -54,7 +62,8 @@ description: >-
     & "C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="%LOCALAPPDATA%\ffroliva\gflow-cli\profile_<your-profile>" "https://flow.google.com/"
     ```
 - **Step stops in `UNKNOWN_SUBMIT`**:
-  - Do NOT call `vf reset-step` blindly on metered steps (`flow`, `gemini_web:video`). Re-run `vf run <project.yaml>` so `Orchestrator` calls `reconcile()` on the persisted `remote_ref` URL/ID without double-charging.
+  - Do NOT call `vf reset-step` blindly on metered steps (`flow`, `gemini_web:video`). First inspect `gflow credits list`, `gflow data sync --names`, and `gflow data list videos --limit 5`.
+  - If a Flow `media_id` exists, attempt free recovery with `gflow download <media_id> --out outputs\flow --profile <profile> --json`. If recovered, copy it to `outputs\flow\<step_id>_<step_name>.mp4` and re-run `vf run <project.yaml>` so `Orchestrator.reconcile()` finishes it at 0 extra credits. Only consider resubmitting (or switching `i2v` → `r2v`) if Flow reports no signed media URL / `charged: "no"` and credits remain unchanged.
 - **Output extension variance**:
   - `gflow` may write `.jpg` instead of `.png` based on server MIME type even when `--out-file ...png` is passed; rely on `FlowProvider` smart path resolution rather than assuming exact suffix.
 - **Interrupted headless logins or tripped ChatGPT breaker**:
