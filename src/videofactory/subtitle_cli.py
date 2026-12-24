@@ -196,6 +196,37 @@ def subtitle_build(
     _write(cues, out, fmt, width, height, font, max_cps=None)
 
 
+def _convert_limits(
+    ctx: click.Context, config_file: Path | None, rewrap: bool, lint: bool, max_width: int, max_lines: int,
+) -> tuple[int, int, dict[str, float]]:
+    """The --rewrap width and line count and the --lint limits for ``convert``: the project's
+    ``[tool.videofactory.subtitle-check]`` values, except where --max-width or --max-lines was given."""
+    lint_limits: dict[str, float] = {"max_width": max_width, "max_lines": max_lines}
+    if not (rewrap or lint):
+        return max_width, max_lines, lint_limits
+    source, configured = _check_config(config_file)
+    applied: dict[str, float] = {}
+    for key, value in configured.items():
+        if key in ("max_width", "max_lines"):
+            if ctx.get_parameter_source(key) != click.core.ParameterSource.DEFAULT:
+                continue
+            if rewrap and value >= (2 if key == "max_width" else 1):  # 0 turns a check off; rewrap keeps its default
+                if key == "max_width":
+                    max_width = int(value)
+                else:
+                    max_lines = int(value)
+            elif not lint:
+                continue
+        elif not lint:
+            continue
+        applied[key] = value
+        lint_limits[key] = value
+    if applied:
+        shown = ", ".join(f"{k.replace('_', '-')} {v:g}" for k, v in applied.items())
+        click.echo(f"Limits from {source}: {shown}", err=True)
+    return max_width, max_lines, lint_limits
+
+
 def _rewrap_and_report(cues: list[Cue], path: Path, max_width: int, max_lines: int) -> list[Cue]:
     """Run ``rewrap_cues`` and say how many cues changed and which still don't fit."""
     new = rewrap_cues(cues, max_width=max_width, max_lines=max_lines)
@@ -233,8 +264,13 @@ def _rewrap_and_report(cues: list[Cue], path: Path, max_width: int, max_lines: i
               help="With --rewrap: widest line in columns (CJK characters count 2).")
 @click.option("--max-lines", default=int(LINT_DEFAULTS["max_lines"]), show_default=True, type=click.IntRange(min=1),
               help="With --rewrap: most lines per cue.")
+@click.option("--config", "config_file", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
+              help="With --rewrap or --lint: pyproject.toml whose [tool.videofactory.subtitle-check] table sets "
+                   "the limits (default: the nearest pyproject.toml from the current folder up).")
 @_with_ass_options
+@click.pass_context
 def subtitle_convert(
+    ctx: click.Context,
     source: Path,
     out_file: Path | None,
     to_fmt: str | None,
@@ -248,6 +284,7 @@ def subtitle_convert(
     rewrap: bool,
     max_width: int,
     max_lines: int,
+    config_file: Path | None,
     width: int,
     height: int,
     font: str,
@@ -256,9 +293,15 @@ def subtitle_convert(
 
     SOURCE may be a folder: every .srt/.ass/.vtt under it that isn't already in the --to format is
     converted, next to the original or under --out-dir with the same subfolders.
+
+    --rewrap and --lint use the same [tool.videofactory.subtitle-check] limits in pyproject.toml as
+    `vf subtitle check`, unless --max-width or --max-lines is given.
     """
     if not math.isfinite(shift):
         raise click.BadParameter("must be a finite number of seconds", param_hint="--shift")
+    if config_file is not None and not (rewrap or lint):
+        raise click.BadParameter("only --rewrap and --lint use the limits in it", param_hint="--config")
+    max_width, max_lines, lint_limits = _convert_limits(ctx, config_file, rewrap, lint, max_width, max_lines)
     if source.is_dir():
         if to_fmt is None:
             raise click.BadParameter("say which format to write, e.g. --to vtt", param_hint="--to")
@@ -283,7 +326,7 @@ def subtitle_convert(
             if rewrap:
                 cues = _rewrap_and_report(cues, path, max_width, max_lines)
             if lint:
-                problems = lint_cues(cues, max_width=max_width, max_lines=max_lines)
+                problems = lint_cues(cues, **lint_limits)
                 for problem in problems:
                     click.echo(f"{path}: {problem}", err=True)
                 if problems:
@@ -322,7 +365,7 @@ def subtitle_convert(
     if rewrap:
         cues = _rewrap_and_report(cues, source, max_width, max_lines)
     if lint:
-        problems = lint_cues(cues, max_width=max_width, max_lines=max_lines)
+        problems = lint_cues(cues, **lint_limits)
         for problem in problems:
             click.echo(f"{source}: {problem}", err=True)
         if problems:

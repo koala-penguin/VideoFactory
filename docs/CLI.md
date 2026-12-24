@@ -405,6 +405,9 @@ Convert SOURCE between .srt, .ass and .vtt, optionally shifting all cues in time
 SOURCE may be a folder: every .srt/.ass/.vtt under it that isn't already in the --to format is
 converted, next to the original or under --out-dir with the same subfolders.
 
+--rewrap and --lint use the same [tool.videofactory.subtitle-check] limits in pyproject.toml as
+`vf subtitle check`, unless --max-width or --max-lines is given.
+
 ```text
 vf subtitle convert [OPTIONS] SOURCE
 ```
@@ -424,6 +427,7 @@ vf subtitle convert [OPTIONS] SOURCE
 | `--rewrap` | Re-break the lines of cues wider than --max-width or longer than --max-lines; cues that fit stay as they are. |
 | `--max-width INTEGER RANGE` | With --rewrap: widest line in columns (CJK characters count 2).  [default: 42; x>=2] |
 | `--max-lines INTEGER RANGE` | With --rewrap: most lines per cue.  [default: 2; x>=1] |
+| `--config FILE` | With --rewrap or --lint: pyproject.toml whose [tool.videofactory.subtitle-check] table sets the limits (default: the nearest pyproject.toml from the current folder up). |
 | `--width INTEGER RANGE` | ASS PlayResX.  [default: 1920; x>=16] |
 | `--height INTEGER RANGE` | ASS PlayResY.  [default: 1080; x>=16] |
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |

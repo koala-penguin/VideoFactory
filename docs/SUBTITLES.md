@@ -125,6 +125,10 @@ min-gap = 0.083
 fps = 24
 ```
 
+`vf subtitle convert --lint` and `--rewrap` read the same table, so a file re-wrapped to the
+project's `max-width` passes `check` too (`--max-width` / `--max-lines` on the command line still
+win).
+
 `vf subtitle fix film.ko.srt` repairs what it can without moving any start time and writes
 `film.ko.fixed.srt`: a cue that runs into the next one ends `--gap` (0.12 s) before it, and a cue
 that flashes by or reads too fast is held longer where the next cue leaves room. With `--min-gap 0.083`
