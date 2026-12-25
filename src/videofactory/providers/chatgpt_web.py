@@ -436,6 +436,8 @@ class ChatGPTWebProvider:
                     for extra_pg in list(context.pages)[1:]:
                         await extra_pg.close()
                     page = context.pages[0] if context.pages else await context.new_page()
+                    if window_mode == "minimized":
+                        await minimize_window_via_cdp(context, page)
                     await page.goto(target_url, wait_until="domcontentloaded")
                     if window_mode == "minimized":
                         await minimize_window_via_cdp(context, page)

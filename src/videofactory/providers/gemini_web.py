@@ -418,6 +418,8 @@ class GeminiWebProvider:
                         (pg for pg in context.pages if urlparse(pg.url).netloc == "gemini.google.com"),
                         None,
                     ) or await context.new_page()
+                    if window_mode == "minimized":
+                        await minimize_window_via_cdp(context, page)
                     await page.goto(GEMINI_URL, wait_until="domcontentloaded")
                     if window_mode == "minimized":
                         await minimize_window_via_cdp(context, page)
@@ -1337,6 +1339,8 @@ class GeminiWebProvider:
                         return []
                     context = browser.contexts[0]
                     page = context.pages[0] if context.pages else await context.new_page()
+                    if window_mode == "minimized":
+                        await minimize_window_via_cdp(context, page)
                     if page.url != chat_url:
                         await page.goto(chat_url, wait_until="domcontentloaded")
                     if window_mode == "minimized":
