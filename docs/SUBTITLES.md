@@ -228,8 +228,10 @@ checked on its own and problems start with `params.lang` / `lang_top` (or `botto
 Add `fix: true` (or `fix: {gap: 0.2, min_duration: 1}`) to run `vf subtitle fix` on each
 language first, so small overlaps and flash cues don't stop the step.
 Add `rewrap: true` (or `rewrap: {max_width: 37, max_lines: 2}`) to re-break lines that are too
-wide, as `vf subtitle convert --rewrap` does, before `fix` and `lint` run; cues that already fit
-keep their line breaks.
+wide, as `vf subtitle convert --rewrap` does, before `fix` and `lint` run; `rewrap: true` uses the
+default 42 columns / 2 lines (repeat custom limits here if `lint` uses tighter ones). Cues that
+already fit keep their line breaks, and cues too long to fit, dialogue cues (`- ...`) and
+spaced-tag cues stay unchanged.
 
 Try it with `vf --workspace ./local/subs run examples/hello_subtitles.yaml`. In the sidecar
 `.srt` (and any `.srt` VideoFactory writes), location titles start with the `{\an7}` tag, so VLC,
