@@ -468,3 +468,69 @@ def test_chatgpt_talvt_selectors_and_guard_allowlist_preserved(tmp_path: Path) -
     assert captured[0][1]["assistant_selector"] == CHATGPT_ASSISTANT_TURN_SELECTOR
 
 
+def test_window_mode_resolution_and_launch_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    from videofactory.browser_guard import resolve_window_mode
+
+    monkeypatch.delenv("VF_WINDOW_MODE", raising=False)
+    assert resolve_window_mode() == "minimized"
+
+    monkeypatch.setenv("VF_WINDOW_MODE", "headless")
+    assert resolve_window_mode() == "headless"
+    assert resolve_window_mode("visible") == "visible"
+
+    monkeypatch.setenv("VF_WINDOW_MODE", "VISIBLE")
+    assert resolve_window_mode() == "visible"
+
+    monkeypatch.setenv("VF_WINDOW_MODE", "bogus")
+    assert resolve_window_mode() == "minimized"
+
+    opts_min = ChatGPTGuard.launch_options("minimized")
+    assert opts_min["headless"] is False
+    assert "--start-minimized" in opts_min["args"]
+    assert "--window-position=-32000,-32000" in opts_min["args"]
+    assert "--window-size=1280,900" in opts_min["args"]
+    assert "--disable-background-timer-throttling" in opts_min["args"]
+
+    opts_hl = ChatGPTGuard.launch_options("headless")
+    assert opts_hl["headless"] is True
+    assert "--start-minimized" not in opts_hl["args"]
+
+    opts_vis = ChatGPTGuard.launch_options("visible")
+    assert opts_vis["headless"] is False
+    assert "--start-minimized" not in opts_vis["args"]
+
+
+def test_minimize_window_via_cdp() -> None:
+    from videofactory.browser_guard import minimize_window_via_cdp
+
+    calls: list[tuple[str, dict | None]] = []
+
+    class _FakeCDP:
+        def __init__(self) -> None:
+            self.detached = False
+
+        async def send(self, method: str, params: dict | None = None) -> dict:
+            calls.append((method, params))
+            if method == "Browser.getWindowForTarget":
+                return {"windowId": 42, "bounds": {"windowState": "maximized"}}
+            return {}
+
+        async def detach(self) -> None:
+            self.detached = True
+
+    cdp_inst = _FakeCDP()
+
+    class _FakeContext:
+        async def new_cdp_session(self, _page) -> _FakeCDP:
+            return cdp_inst
+
+    ok = asyncio.run(minimize_window_via_cdp(_FakeContext(), object()))
+    assert ok is True
+    assert cdp_inst.detached is True
+    assert calls == [
+        ("Browser.getWindowForTarget", None),
+        ("Browser.setWindowBounds", {"windowId": 42, "bounds": {"windowState": "normal"}}),
+        ("Browser.setWindowBounds", {"windowId": 42, "bounds": {"windowState": "minimized"}}),
+    ]
+
+

@@ -19,6 +19,51 @@ class GuardrailViolation(RuntimeError):
     """Raised when a browser request or navigation violates CHAT-only safety rules."""
 
 
+VALID_WINDOW_MODES: frozenset[str] = frozenset({"minimized", "headless", "visible"})
+
+
+def resolve_window_mode(override: str | None = None, *, default: str = "minimized") -> str:
+    """Resolve browser window mode from explicit override -> VF_WINDOW_MODE -> default."""
+    for candidate in (override, os.environ.get("VF_WINDOW_MODE")):
+        cleaned = str(candidate or "").strip().lower()
+        if cleaned in VALID_WINDOW_MODES:
+            return cleaned
+    return default if default in VALID_WINDOW_MODES else "minimized"
+
+
+async def minimize_window_via_cdp(context: Any, page: Any) -> bool:
+    """Minimize the browser window owning `page` over CDP (normalizing maximized/fullscreen first)."""
+    if context is None or page is None or not hasattr(context, "new_cdp_session"):
+        return False
+    cdp = None
+    try:
+        cdp = await context.new_cdp_session(page)
+        win = await cdp.send("Browser.getWindowForTarget")
+        if not isinstance(win, dict) or win.get("windowId") is None:
+            return False
+        wid = win["windowId"]
+        state = str((win.get("bounds") or {}).get("windowState") or "").lower()
+        if state in ("maximized", "fullscreen"):
+            await cdp.send(
+                "Browser.setWindowBounds",
+                {"windowId": wid, "bounds": {"windowState": "normal"}},
+            )
+        if state != "minimized":
+            await cdp.send(
+                "Browser.setWindowBounds",
+                {"windowId": wid, "bounds": {"windowState": "minimized"}},
+            )
+        return True
+    except Exception:
+        return False
+    finally:
+        if cdp is not None and hasattr(cdp, "detach"):
+            try:
+                await cdp.detach()
+            except Exception:
+                pass
+
+
 UUID_ACCOUNT_ID_REGEX = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I
 )
@@ -586,14 +631,27 @@ class ChatGPTGuard:
         context.on("page", _attach_page_guard)
 
     @staticmethod
-    def launch_options() -> dict[str, Any]:
+    def launch_options(window_mode: str = "visible") -> dict[str, Any]:
+        mode = (window_mode or "visible").strip().lower()
+        args = [
+            "--disable-extensions",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-session-crashed-bubble",
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows",
+        ]
+        if mode == "minimized":
+            args.extend(
+                [
+                    "--start-minimized",
+                    "--window-position=-32000,-32000",
+                    "--window-size=1280,900",
+                ]
+            )
         return {
-            "headless": False,
+            "headless": mode == "headless",
             "service_workers": "block",
-            "args": [
-                "--disable-extensions",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-session-crashed-bubble",
-            ],
+            "args": args,
         }

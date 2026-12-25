@@ -24,9 +24,11 @@ from urllib.parse import urlparse
 
 from ..browser_guard import (
     ProfileLock,
+    minimize_window_via_cdp,
     profile_dir,
     read_blob_via_page,
     resolve_browser_executable,
+    resolve_window_mode,
 )
 from .base import AccountStatus, ErrorClass, JobStatus, ProviderError, RemoteRef, StepSpec
 
@@ -215,7 +217,11 @@ class GeminiWebProvider:
 
     @contextmanager
     def _managed_cdp_browser(
-        self, profile_path: Path, start_url: str = GEMINI_URL
+        self,
+        profile_path: Path,
+        start_url: str = GEMINI_URL,
+        *,
+        window_mode: str = "visible",
     ) -> Iterator[int]:
         """Launch isolated browser on an ephemeral CDP port and flush/teardown cleanly."""
         exe, _kind = resolve_browser_executable("chrome")
@@ -224,6 +230,7 @@ class GeminiWebProvider:
         port = _alloc_free_port()
         resolved_profile = Path(profile_path).resolve()
         resolved_profile.mkdir(parents=True, exist_ok=True)
+        mode = (window_mode or "visible").strip().lower()
         args = [
             exe,
             f"--remote-debugging-port={port}",
@@ -236,11 +243,23 @@ class GeminiWebProvider:
             "--disable-background-timer-throttling",
             "--disable-renderer-backgrounding",
             "--disable-backgrounding-occluded-windows",
-            start_url,
         ]
-        proc = subprocess.Popen(
-            args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
+        if mode == "headless":
+            args.append("--headless=new")
+        elif mode == "minimized":
+            args.extend(["--start-minimized", "--window-position=-32000,-32000", "--window-size=1280,900"])
+        args.append(start_url)
+        popen_kwargs: dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
+        if mode == "minimized" and os.name == "nt":
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 7  # SW_SHOWMINNOACTIVE: launch minimized without stealing focus
+            popen_kwargs["startupinfo"] = si
+        proc = subprocess.Popen(args, **popen_kwargs)
         try:
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
@@ -282,7 +301,7 @@ class GeminiWebProvider:
 
     def login_interactive(self, wait_seconds: int = 180) -> None:
         with ProfileLock(self.profile_path), self._managed_cdp_browser(
-            self.profile_path, GEMINI_URL
+            self.profile_path, GEMINI_URL, window_mode="visible"
         ) as port:
             print(
                 f"Sign in to Google at {GEMINI_URL} in the opened browser window "
@@ -383,9 +402,12 @@ class GeminiWebProvider:
         elif step.step_type == "character.profile":
             tool_mode = "image"
         timeout_s = int(step.params.get("timeout_seconds", 600 if tool_mode == "video" else 300))
+        window_mode = resolve_window_mode(step.params.get("window_mode"))
         prof = self._profile_for_account(step.account)
 
-        with ProfileLock(prof), self._managed_cdp_browser(prof, GEMINI_URL) as port:
+        with ProfileLock(prof), self._managed_cdp_browser(
+            prof, GEMINI_URL, window_mode=window_mode
+        ) as port:
             async with async_playwright() as p:
                 browser = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
                 try:
@@ -397,6 +419,8 @@ class GeminiWebProvider:
                         None,
                     ) or await context.new_page()
                     await page.goto(GEMINI_URL, wait_until="domcontentloaded")
+                    if window_mode == "minimized":
+                        await minimize_window_via_cdp(context, page)
                     await page.wait_for_timeout(3000)
                     auth_ok = _has_google_auth_cookies(
                         await context.cookies(["https://gemini.google.com"])
@@ -514,6 +538,8 @@ class GeminiWebProvider:
                                 await page.keyboard.press("Enter")
                         else:
                             await page.keyboard.press("Enter")
+                        if window_mode == "minimized":
+                            await minimize_window_via_cdp(context, page)
                         await page.wait_for_timeout(2000)
                         # Retry once only if no navigation/response started and composer still holds text.
                         try:
@@ -1300,7 +1326,10 @@ class GeminiWebProvider:
     ) -> list[Path]:
         from playwright.async_api import async_playwright
 
-        with ProfileLock(profile_path), self._managed_cdp_browser(profile_path, chat_url) as port:
+        window_mode = resolve_window_mode()
+        with ProfileLock(profile_path), self._managed_cdp_browser(
+            profile_path, chat_url, window_mode=window_mode
+        ) as port:
             async with async_playwright() as p:
                 browser = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
                 try:
@@ -1310,6 +1339,8 @@ class GeminiWebProvider:
                     page = context.pages[0] if context.pages else await context.new_page()
                     if page.url != chat_url:
                         await page.goto(chat_url, wait_until="domcontentloaded")
+                    if window_mode == "minimized":
+                        await minimize_window_via_cdp(context, page)
                     await page.wait_for_timeout(3000)
                     state = await self._wait_for_answer(
                         page,

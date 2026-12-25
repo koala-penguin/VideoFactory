@@ -640,4 +640,55 @@ def test_wait_for_answer_react_image_states_and_stop_button() -> None:
     assert page._idx >= 4  # did not finish during streaming/media_loading
 
 
+def test_managed_cdp_browser_window_modes(tmp_path: Path, monkeypatch) -> None:
+    import os
+
+    launches: list[tuple[list[str], dict]] = []
+
+    class _FakeProc:
+        pid = 12345
+        returncode = 0
+
+        def poll(self):
+            return None
+
+    def _fake_popen(args, **kwargs):
+        launches.append((list(args), dict(kwargs)))
+        return _FakeProc()
+
+    monkeypatch.setattr(
+        "videofactory.providers.gemini_web.resolve_browser_executable",
+        lambda _prefer="chrome": ("C:/Program Files/Google/Chrome/Application/chrome.exe", "chrome"),
+    )
+    monkeypatch.setattr("videofactory.providers.gemini_web.subprocess.Popen", _fake_popen)
+    monkeypatch.setattr("videofactory.providers.gemini_web._port_open", lambda _p: True)
+    monkeypatch.setattr("videofactory.providers.gemini_web._kill_process_tree", lambda _proc: None)
+
+    prov = GeminiWebProvider(profile_path=tmp_path / "prof", work_dir=tmp_path / "out")
+
+    with prov._managed_cdp_browser(tmp_path / "prof", "https://gemini.google.com/app", window_mode="minimized"):
+        pass
+    min_args, min_kw = launches[-1]
+    assert "--start-minimized" in min_args
+    assert "--window-position=-32000,-32000" in min_args
+    assert "--window-size=1280,900" in min_args
+    assert "--headless=new" not in min_args
+    if os.name == "nt":
+        assert min_kw["startupinfo"].wShowWindow == 7
+
+    with prov._managed_cdp_browser(tmp_path / "prof", "https://gemini.google.com/app", window_mode="headless"):
+        pass
+    hl_args, hl_kw = launches[-1]
+    assert "--headless=new" in hl_args
+    assert "--start-minimized" not in hl_args
+    assert "startupinfo" not in hl_kw
+
+    with prov._managed_cdp_browser(tmp_path / "prof", "https://gemini.google.com/app", window_mode="visible"):
+        pass
+    vis_args, vis_kw = launches[-1]
+    assert "--headless=new" not in vis_args
+    assert "--start-minimized" not in vis_args
+    assert "startupinfo" not in vis_kw
+
+
 

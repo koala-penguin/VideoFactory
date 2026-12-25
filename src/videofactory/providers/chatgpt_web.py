@@ -20,9 +20,11 @@ from ..browser_guard import (
     GuardrailViolation,
     ProfileLock,
     load_pinned_account_id,
+    minimize_window_via_cdp,
     profile_dir,
     read_blob_via_page,
     resolve_browser_executable,
+    resolve_window_mode,
     save_pinned_account_id,
 )
 from ..state import StateStore
@@ -282,7 +284,7 @@ class ChatGPTWebProvider:
         )
         with ProfileLock(self.profile_path):
             async with async_playwright() as p:
-                opts = login_guard.launch_options()
+                opts = login_guard.launch_options("visible")
                 context = await p.chromium.launch_persistent_context(
                     str(self.profile_path),
                     executable_path=exe,
@@ -417,11 +419,12 @@ class ChatGPTWebProvider:
             resolved = str(Path(item).resolve())
             if resolved not in ref_files:
                 ref_files.append(resolved)
+        window_mode = resolve_window_mode(step.params.get("window_mode"))
         prof = self._profile_for_account(step.account)
 
         with ProfileLock(prof):
             async with async_playwright() as p:
-                opts = self.guard.launch_options()
+                opts = self.guard.launch_options(window_mode)
                 context = await p.chromium.launch_persistent_context(
                     str(prof),
                     executable_path=exe,
@@ -434,6 +437,8 @@ class ChatGPTWebProvider:
                         await extra_pg.close()
                     page = context.pages[0] if context.pages else await context.new_page()
                     await page.goto(target_url, wait_until="domcontentloaded")
+                    if window_mode == "minimized":
+                        await minimize_window_via_cdp(context, page)
                     self.guard.check_circuit_breaker()
                     self.guard.assert_chat_url(page.url)
 
@@ -461,6 +466,8 @@ class ChatGPTWebProvider:
                         await send_btn.click()
                     else:
                         await page.keyboard.press("Enter")
+                    if window_mode == "minimized":
+                        await minimize_window_via_cdp(context, page)
                     submit_ts = time.monotonic()
                     await page.wait_for_timeout(2500)
                     excluded_srcs.update(await self._collect_excluded_img_srcs(page, user_only=True))
