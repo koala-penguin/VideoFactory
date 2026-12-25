@@ -331,3 +331,123 @@ def test_flow_stdout_generation_failed_and_quota_heuristics() -> None:
     assert err_cls != ErrorClass.QUOTA
     assert charged == "maybe"
     assert "--max-credits 30" in summary
+
+
+def test_flow_preflight_recovers_via_credits_when_auth_status_stale(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def _fake_run(cmd, **_kwargs):
+        if cmd[1:3] == ["auth", "status"]:
+            stdout = (
+                "  profile:\n"
+                "C:\\Users\\test\\profile\n"
+                "  exists: True\n"
+                "  cookies_present: True\n"
+                "  cookies_path:\n"
+                "C:\\Users\\test\\Default\\N\n"
+                "etwork\\Cookies\n"
+                "  browser_engine: playwright\n"
+                "Probing Flow session (may take up to ~2 min on a slow network)...\n"
+                "Signed in to Google, but not to the Flow app. Run gflow auth login to refresh.\n"
+            )
+            return subprocess.CompletedProcess(cmd, 1, stdout=stdout, stderr="")
+        if cmd[1:3] == ["credits", "user"]:
+            stdout = (
+                '{"event": "client.context_cookie_seed_unavailable", "level": "warning"}\n'
+                '{"status": "ok", "authenticated": true, "credits": 50}\n'
+            )
+            return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    fake_gflow = tmp_path / "gflow"
+    fake_gflow.write_text("stub", encoding="utf-8")
+    prov = FlowProvider(gflow_exe=str(fake_gflow), work_dir=tmp_path)
+    st = prov.preflight()
+    assert st.ready is True
+    assert st.credits == 50.0
+
+
+def test_flow_preflight_fail_closed_when_credits_unauthenticated(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def _fake_run(cmd, **_kwargs):
+        if cmd[1:3] == ["auth", "status"]:
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                stdout="  exists: True\n  cookies_present: True\nNo sign-in detected. Run gflow auth login.\n",
+                stderr="",
+            )
+        if cmd[1:3] == ["credits", "user"]:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout='{"status": "error", "authenticated": false, "credits": 0}',
+                stderr="",
+            )
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    fake_gflow = tmp_path / "gflow"
+    fake_gflow.write_text("stub", encoding="utf-8")
+    prov = FlowProvider(gflow_exe=str(fake_gflow), work_dir=tmp_path)
+    st = prov.preflight()
+    assert st.ready is False
+    assert "vf login flow" in st.detail
+
+
+def test_flow_preflight_skips_credits_when_no_cookies(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cmds: list[list[str]] = []
+
+    def _fake_run(cmd, **_kwargs):
+        cmds.append(cmd)
+        if cmd[1:3] == ["auth", "status"]:
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                stdout="  exists: False\n  cookies_present: False\nProfile 'default' has no session.\n",
+                stderr="",
+            )
+        raise AssertionError(f"credits user must not be called when cookies are missing: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    fake_gflow = tmp_path / "gflow"
+    fake_gflow.write_text("stub", encoding="utf-8")
+    prov = FlowProvider(gflow_exe=str(fake_gflow), work_dir=tmp_path)
+    st = prov.preflight()
+    assert len(cmds) == 1
+    assert st.ready is False
+    assert "vf login flow" in st.detail
+
+
+def test_flow_preflight_surfaces_lock_or_network_error_instead_of_not_signed_in(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def _fake_run(cmd, **_kwargs):
+        if cmd[1:3] == ["auth", "status"]:
+            err = json.dumps(
+                {
+                    "error_class": "ProfileLockedError",
+                    "problem": {
+                        "title": "Profile locked",
+                        "detail": "Another gflow or Chrome process holds the profile.",
+                    },
+                }
+            )
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=err)
+        if cmd[1:3] == ["credits", "user"]:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="locked")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    fake_gflow = tmp_path / "gflow"
+    fake_gflow.write_text("stub", encoding="utf-8")
+    prov = FlowProvider(gflow_exe=str(fake_gflow), work_dir=tmp_path)
+    st = prov.preflight()
+    assert st.ready is False
+    assert "ProfileLockedError" in st.detail
+    assert "Another gflow or Chrome process holds the profile." in st.detail
+    assert "Not signed in to Google Flow" not in st.detail

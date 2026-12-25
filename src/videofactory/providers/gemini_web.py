@@ -58,37 +58,76 @@ def _has_google_auth_cookies(cookies: list[dict[str, Any]]) -> bool:
     return False
 
 
+def _menu_label_regex(word: str) -> re.Pattern[str]:
+    """Match a Base-UI/Angular menu word in concatenated DOM textContent (e.g. 'AutoAdapts...')."""
+    clean = word.strip()
+    cap = clean.capitalize()
+    title_pat = rf"(?:^|[^A-Z]){re.escape(cap)}(?=[^a-z]|$|keyboard_arrow)"
+    others = [re.escape(v) for v in dict.fromkeys((clean, clean.upper(), clean.lower())) if v != cap]
+    if others:
+        other_pat = rf"(?:^|[^A-Za-z]|check_small)(?:{'|'.join(others)})(?=[^A-Za-z]|$|keyboard_arrow)"
+        return re.compile(rf"(?:{title_pat}|{other_pat})")
+    return re.compile(title_pat)
+
+
 RESPONSE_JS = """() => {
-    let responses = [...document.querySelectorAll('model-response')];
+    const SIDENAV_SEL = 'bard-sidenav, [data-test-id="side-nav"], nav, [role="navigation"]';
+    const inSidenav = (el) => Boolean(el && el.closest && el.closest(SIDENAV_SEL));
+    const isVis = (el) => {
+        if (!el) return false;
+        try {
+            const st = window.getComputedStyle(el);
+            if (st && (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0)) return false;
+        } catch (e) {}
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+    };
+    const respSel = 'model-response, [data-message-author-role="model"], [data-test-id="model-response"]';
+    const chatScope = document.querySelector('chat-window') || document.querySelector('[data-test-id="chat-container"]') || document;
+    let responses = [...chatScope.querySelectorAll(respSel)].filter(el => !inSidenav(el));
     if (!responses.length) {
-        responses = [...document.querySelectorAll('[data-message-author-role="model"]')];
-    }
-    if (!responses.length) {
-        responses = [...document.querySelectorAll('[data-test-id="model-response"]')];
+        responses = [...document.querySelectorAll(respSel)].filter(el => !inSidenav(el));
     }
     const last = responses.length ? responses[responses.length - 1] : null;
     const text = last ? (last.innerText || '') : '';
-    const media = last ? [
-        ...[...last.querySelectorAll('img')]
-            .filter(el => {
-                const src = el.currentSrc || el.src || '';
-                if (!src || src.startsWith('data:image/svg')) return false;
-                const w = el.naturalWidth || el.width || 0;
-                const h = el.naturalHeight || el.height || 0;
-                if (src.startsWith('blob:') && (w === 0 || w >= 64)) return true;
-                return w >= 128 && h >= 128;
-            })
-            .map(el => ({ kind: 'image', src: el.currentSrc || el.src || '' })),
-        ...[...last.querySelectorAll('video')].map(el => ({
-            kind: 'video',
-            src: el.currentSrc || el.src || (el.querySelector('source')?.src || ''),
-        })),
-        ...[...last.querySelectorAll('audio')].map(el => ({
-            kind: 'audio',
-            src: el.currentSrc || el.src || (el.querySelector('source')?.src || ''),
-        })),
-    ].filter(m => m.src && !m.src.startsWith('data:image/svg')) : [];
-    return { count: responses.length, text, media };
+    const statusEl = last ? (last.hasAttribute('data-turn-status') ? last : last.querySelector('[data-turn-status]')) : null;
+    const turn_status = statusEl ? (statusEl.getAttribute('data-turn-status') || '').trim().toLowerCase() : '';
+    const has_actions = Boolean(
+        turn_status === 'settled' ||
+        (last && [...last.querySelectorAll('[data-testid="chat-response-action-bar"], message-actions')].some(isVis))
+    );
+    const thinking_active = Boolean(
+        last && [...last.querySelectorAll('thinking-dots-animation, [data-testid="thinking-dots-animation"], [data-testid="chat-turn-thinking"]')].some(isVis)
+    );
+    let media_loading = false;
+    const media = [];
+    if (last) {
+        for (const el of last.querySelectorAll('img')) {
+            if (el.closest('[data-test-id="user-query"], user-query, [data-testid="spark-thinking-steps"], [data-testid="chat-response-action-bar"]')) continue;
+            const src = el.currentSrc || el.src || '';
+            if (!src || src.startsWith('data:image/svg') || /avatar|profile|favicon/i.test(src)) continue;
+            const w = el.naturalWidth || el.width || 0;
+            const h = el.naturalHeight || el.height || 0;
+            const inMediaBox = Boolean(el.closest('full-width-image, generated-image, [data-testid="generated-image"], [data-test-id="generated-image"], .image-container'));
+            const isCandidate = inMediaBox
+                || (src.startsWith('blob:') && (w === 0 || w >= 64))
+                || (w >= 128 && h >= 128);
+            if (!isCandidate) continue;
+            if ((inMediaBox || src.startsWith('blob:') || src.includes('googleusercontent.com')) && (!el.complete || el.naturalWidth === 0)) {
+                media_loading = true;
+            }
+            media.push({ kind: 'image', src });
+        }
+        for (const el of last.querySelectorAll('video')) {
+            const src = el.currentSrc || el.src || (el.querySelector('source')?.src || '');
+            if (src && !src.startsWith('data:image/svg')) media.push({ kind: 'video', src });
+        }
+        for (const el of last.querySelectorAll('audio')) {
+            const src = el.currentSrc || el.src || (el.querySelector('source')?.src || '');
+            if (src && !src.startsWith('data:image/svg')) media.push({ kind: 'audio', src });
+        }
+    }
+    return { count: responses.length, text, media, turn_status, has_actions, thinking_active, media_loading };
 }"""
 
 
@@ -377,6 +416,8 @@ class GeminiWebProvider:
                             await skip.first.click()
 
                         upload_tools_btn = page.locator(
+                            'button[aria-label="Open input menu to select tools and upload types"], '
+                            'button[aria-label="Open input menu to select upload types"], '
                             'button[aria-label="Upload & tools"], '
                             'button[aria-label*="Add files" i], '
                             'button[aria-label*="Upload" i]'
@@ -429,7 +470,11 @@ class GeminiWebProvider:
                             else f"{prefix}{raw_prompt}"
                         )
 
-                        composer = page.locator('div[contenteditable="true"][role="textbox"], div.ql-editor').first
+                        composer = page.locator(
+                            '[data-test-id="prompt-input"][data-lexical-editor="true"], '
+                            '[data-test-id="prompt-input"], '
+                            'div[contenteditable="true"][role="textbox"], div.ql-editor'
+                        ).first
                         await composer.wait_for(state="visible", timeout=20000)
                         before_state = await page.evaluate(RESPONSE_JS)
                         before_count = int(before_state.get("count", 0))
@@ -458,6 +503,8 @@ class GeminiWebProvider:
                     page.on("response", _on_stream_resp)
                     try:
                         send_btn = page.locator(
+                            '[data-test-id="chat-container"] button[data-test-id="send-button"], '
+                            'button[data-test-id="send-button"], '
                             'button[aria-label*="Send" i], button.send-button'
                         ).first
                         if await send_btn.count() and await send_btn.is_visible():
@@ -502,8 +549,9 @@ class GeminiWebProvider:
                                 page, before_count, timeout_s, expected_kind=expected_kind
                             )
                             if not state.get("done"):
+                                diag_extra = "; no_response_started=True" if state.get("no_response_started") else ""
                                 raise ProviderError(
-                                    f"Gemini Web timed out after {timeout_s}s (chat={page.url}; stream_status={stream_diag['status']})",
+                                    f"Gemini Web timed out after {timeout_s}s (chat={page.url}; stream_status={stream_diag['status']}{diag_extra})",
                                     error_class=ErrorClass.POST_SUBMIT,
                                     charged="maybe" if tool_mode == "video" else "no",
                                     remote_ref=page.url,
@@ -646,7 +694,14 @@ class GeminiWebProvider:
         if not await picker.count():
             return
         cur = (await picker.inner_text() or "").strip()
-        if re.search(rf"\b{re.escape(target)}\b", cur, re.I):
+        aria = ""
+        if hasattr(picker, "get_attribute"):
+            try:
+                aria = str((await picker.get_attribute("aria-label")) or "").strip()
+            except Exception:
+                aria = ""
+        target_rx = _menu_label_regex(target)
+        if target_rx.search(cur) or (aria and target_rx.search(aria)):
             return
         try:
             await picker.click()
@@ -657,10 +712,11 @@ class GeminiWebProvider:
                     '.cdk-overlay-pane [role="menuitem"], '
                     '[role="menu"] [role="menuitemradio"], '
                     '[role="menu"] [role="menuitem"], '
+                    'gem-menu-item[role="menuitemradio"], '
                     '[role="menuitemradio"], '
                     '[role="menuitem"]'
                 )
-                .filter(has_text=re.compile(rf"\b{re.escape(target)}\b", re.I))
+                .filter(has_text=target_rx)
                 .first
             )
             if await item.count():
@@ -878,6 +934,7 @@ class GeminiWebProvider:
 
             # Wait until attachment preview renders AND Gemini's 2-step upload completes + spinners drain.
             preview_selectors = [
+                '[data-test-id="chat-container"] button[aria-label^="Remove " i]',
                 "img.gem-attachment-style-img",
                 'button[aria-label*="Remove attachment" i]',
                 'button[aria-label*="Remove file" i]',
@@ -995,25 +1052,54 @@ class GeminiWebProvider:
         *,
         expected_kind: str | None = None,
     ) -> dict[str, Any]:
-        deadline = time.monotonic() + timeout_s
+        started_at = time.monotonic()
+        deadline = started_at + timeout_s
         quiet = 0
+        busy_statuses = ("pending", "streaming", "in_progress", "generating", "running")
         state: dict[str, Any] = await page.evaluate(RESPONSE_JS)
         while time.monotonic() < deadline:
             await page.wait_for_timeout(1500)
             state = await page.evaluate(RESPONSE_JS)
-            writing = await page.locator('button[aria-label^="Stop" i]').count()
+            writing = await page.locator(
+                'button[data-test-id="stop-button"], button[data-testid="stop-button"], button[aria-label^="Stop" i]'
+            ).count()
             media = state.get("media") or []
             has_media = bool(media)
+            media_loading = bool(state.get("media_loading"))
+            thinking_active = bool(state.get("thinking_active"))
+            turn_busy = str(state.get("turn_status") or "").strip().lower() in busy_statuses
             spinner = (
                 0
-                if has_media
+                if (has_media and not media_loading)
                 else await page.locator(
                     "model-response mat-progress-spinner, model-response mat-spinner, model-response mat-progress-bar, "
                     '[data-test-id="model-response"] mat-progress-spinner, [data-test-id="model-response"] mat-spinner, '
-                    '[data-test-id="model-response"] mat-progress-bar, [data-test-id="model-response"] [role="progressbar"]'
+                    '[data-test-id="model-response"] mat-progress-bar, [data-test-id="model-response"] [role="progressbar"], '
+                    '[data-test-id="model-response"] [aria-busy="true"], '
+                    '[data-testid="thinking-dots-animation"], [data-testid="chat-turn-thinking"]'
                 ).count()
             )
-            ready = int(state.get("count", 0)) > before_count and writing == 0 and spinner == 0
+            count = int(state.get("count", 0))
+            if (
+                expected_kind in ("image", "video", "music")
+                and timeout_s >= 60
+                and count <= before_count
+                and writing == 0
+                and spinner == 0
+                and not thinking_active
+                and (time.monotonic() - started_at) >= 45.0
+            ):
+                state["done"] = False
+                state["no_response_started"] = True
+                return state
+            ready = (
+                count > before_count
+                and writing == 0
+                and spinner == 0
+                and not turn_busy
+                and not thinking_active
+                and not media_loading
+            )
             if not ready:
                 quiet = 0
                 continue
@@ -1070,6 +1156,51 @@ class GeminiWebProvider:
                 else:
                     quiet += 1
                     if quiet >= 12:
+                        break
+            elif expected_kind == "image":
+                has_image = any(m.get("kind") == "image" for m in media)
+                if has_image:
+                    quiet += 1
+                    if quiet >= 2:
+                        break
+                    continue
+                low = (state.get("text") or "").lower()
+                if state.get("has_actions") or any(
+                    k in low
+                    for k in (
+                        "limit",
+                        "quota",
+                        "reached",
+                        "can't",
+                        "cannot",
+                        "unable",
+                        "sorry",
+                        "policy",
+                        "not available",
+                        "try again later",
+                        "high traffic",
+                        "full capacity",
+                        "lot of requests",
+                        "encountering an error",
+                        "encountered an error",
+                        "something went wrong",
+                        "try something else",
+                        "could you try again",
+                        "having a hard time",
+                        "help you with something else",
+                    )
+                ):
+                    quiet += 1
+                    if quiet >= 2:
+                        break
+                elif (not low.strip()) or any(
+                    k in low
+                    for k in ("generating", "creating", "working", "moment")
+                ):
+                    quiet = 0
+                else:
+                    quiet += 1
+                    if quiet >= 8:
                         break
             else:
                 quiet += 1

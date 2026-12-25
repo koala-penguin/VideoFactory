@@ -417,3 +417,54 @@ def test_find_upload_input_skips_disabled_capture_input() -> None:
     assert exc.value.charged == "no"
 
 
+def test_chatgpt_talvt_selectors_and_guard_allowlist_preserved(tmp_path: Path) -> None:
+    from videofactory.providers.chatgpt_web import (
+        CHATGPT_ASSISTANT_TURN_SELECTOR,
+        CHATGPT_COMPLETION_ACTION_SELECTOR,
+        CHATGPT_STOP_BUTTON_SELECTOR,
+        CHATGPT_TURN_SNAPSHOT_JS,
+        CHATGPT_USER_TURN_SELECTOR,
+        ChatGPTWebProvider,
+    )
+
+    assert "[data-chatgpt-assistant-response]" in CHATGPT_ASSISTANT_TURN_SELECTOR
+    assert '[data-transcript-key^="user-message-"]' in CHATGPT_USER_TURN_SELECTOR
+    assert '[data-user-message-bubble="true"]' in CHATGPT_USER_TURN_SELECTOR
+    assert 'button[aria-label="Copy"]' in CHATGPT_COMPLETION_ACTION_SELECTOR
+    assert 'button[aria-label="Stop streaming" i]' in CHATGPT_STOP_BUTTON_SELECTOR
+    assert "data-talvt-turn-state" in CHATGPT_TURN_SNAPSHOT_JS
+    assert "generated-image-gallery" in CHATGPT_TURN_SNAPSHOT_JS
+    assert "media_loading" in CHATGPT_TURN_SNAPSHOT_JS
+
+    # cdn.platform.openai.com stays blocked (not added to allowlist).
+    db = StateStore(tmp_path / "state.sqlite")
+    guard = ChatGPTGuard(state_store=db, audit_log_path=tmp_path / "audit.log")
+    allowed, _ = guard.handle_url("https://cdn.platform.openai.com/deployments/dil/v15/runner.html")
+    assert allowed is False
+    assert db.is_circuit_broken("chatgpt_web")[0] is False
+    db.close()
+
+    # _snapshot_turn_state passes all configured selectors through page.evaluate.
+    captured: list[tuple[str, dict]] = []
+
+    class _FakePage:
+        async def evaluate(self, js: str, cfg: dict) -> dict:
+            captured.append((js, cfg))
+            return {
+                "turn_count": 1,
+                "stop_count": 0,
+                "has_actions": True,
+                "media_loading": False,
+                "images": ["blob:https://chatgpt.com/gen-1"],
+                "user_srcs": ["blob:https://chatgpt.com/user-1"],
+            }
+
+    snap = asyncio.run(
+        ChatGPTWebProvider._snapshot_turn_state(_FakePage(), {"blob:https://chatgpt.com/user-1"})
+    )
+    assert snap["images"] == ["blob:https://chatgpt.com/gen-1"]
+    assert captured[0][0] == CHATGPT_TURN_SNAPSHOT_JS
+    assert captured[0][1]["user_selector"] == CHATGPT_USER_TURN_SELECTOR
+    assert captured[0][1]["assistant_selector"] == CHATGPT_ASSISTANT_TURN_SELECTOR
+
+

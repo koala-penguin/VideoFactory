@@ -30,21 +30,148 @@ from .base import AccountStatus, ErrorClass, JobStatus, ProviderError, RemoteRef
 
 # Verified selectors adapted from MIT composer.ts & turns.ts
 CHATGPT_COMPOSER_SELECTOR = (
+    'form[data-chatgpt-composer] [contenteditable="true"][role="textbox"], '
+    'div.ProseMirror[contenteditable="true"][role="textbox"], '
     '[data-testid="prompt-textarea"], #prompt-textarea, '
     '[contenteditable="true"][data-lexical-editor="true"], '
     'form[data-chatgpt-composer] [data-composer-markdown][contenteditable="true"][role="textbox"]'
 )
-CHATGPT_SEND_BUTTON_SELECTOR = '[data-testid="send-button"], button[type="submit"]'
-CHATGPT_STOP_BUTTON_SELECTOR = '[data-testid="stop-button"]'
+CHATGPT_SEND_BUTTON_SELECTOR = (
+    'form[data-chatgpt-composer] button[aria-label="Send"], '
+    'button[aria-label="Send"], '
+    '[data-testid="send-button"], '
+    'button[type="submit"]'
+)
+CHATGPT_STOP_BUTTON_SELECTOR = (
+    '[data-testid="stop-button"], '
+    'form[data-chatgpt-composer] button[aria-label*="Stop" i], '
+    'button[aria-label="Stop streaming" i], '
+    'button[aria-label="Stop generating" i]'
+)
+CHATGPT_USER_TURN_SELECTOR = (
+    '[data-transcript-key^="user-message-"], '
+    '[data-user-message-bubble="true"], '
+    '[data-conversation-role="user"], '
+    '[data-message-author-role="user"], '
+    '[data-turn="user"]'
+)
 CHATGPT_ASSISTANT_TURN_SELECTOR = (
+    '[data-chatgpt-assistant-response], '
     '[data-testid^="conversation-turn-"][data-turn="assistant"]:not([data-turn-key] *), '
     '[data-message-author-role="assistant"]'
 )
 CHATGPT_COMPLETION_ACTION_SELECTOR = (
+    'button[aria-label="Copy"], button[aria-label="Read aloud"], '
     'button[data-testid="copy-turn-action-button"], [data-turn-key] .turn-action-controls button'
 )
 CHATGPT_FILE_INPUT_SELECTOR = 'input[type="file"]:not([disabled]):not([capture])'
 CHATGPT_MULTI_FILE_INPUT_SELECTOR = 'input[type="file"][multiple]:not([disabled]):not([capture])'
+
+CHATGPT_TURN_SNAPSHOT_JS = r"""(cfg) => {
+  const userSel = cfg.user_selector;
+  const asstSel = cfg.assistant_selector;
+  const stopSel = cfg.stop_selector;
+  const actionsSel = cfg.actions_selector;
+  const excluded = new Set(cfg.exclude_srcs || []);
+  const isVisible = (el) => {
+    if (!el) return false;
+    try {
+      const st = window.getComputedStyle(el);
+      if (st && (st.display === 'none' || st.visibility === 'hidden')) return false;
+    } catch (e) {}
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const turns = [...document.querySelectorAll(asstSel)];
+  const talvtTurns = [...document.querySelectorAll('[data-talvt-turn-state]')].filter((el) => {
+    if (el.matches(userSel)) return false;
+    return Boolean(el.querySelector(
+      '[data-chatgpt-assistant-response], [data-response-body], [data-testid="generated-image-gallery"], [data-web-image-tile]'
+    ));
+  });
+  const last = turns.length ? turns[turns.length - 1] : null;
+  let turnRoot = last ? (last.closest('[data-talvt-turn-state], [data-turn-key], article') || last) : null;
+  if (talvtTurns.length) {
+    const lastTalvt = talvtTurns[talvtTurns.length - 1];
+    if (
+      !turnRoot ||
+      (turnRoot !== lastTalvt && !turnRoot.contains(lastTalvt) && !lastTalvt.contains(turnRoot) &&
+        Boolean(turnRoot.compareDocumentPosition(lastTalvt) & Node.DOCUMENT_POSITION_FOLLOWING))
+    ) {
+      turnRoot = lastTalvt;
+    }
+  }
+  const turnCount = Math.max(turns.length, talvtTurns.length);
+  const stopCount = [...document.querySelectorAll(stopSel)].filter(isVisible).length;
+  const turnComplete = Boolean(
+    turnRoot && (
+      turnRoot.getAttribute('data-talvt-turn-state') === 'complete' ||
+      turnRoot.closest('[data-talvt-turn-state="complete"]')
+    )
+  );
+  const hasActions = Boolean(
+    turnComplete ||
+    (turnRoot && [...turnRoot.querySelectorAll(actionsSel)].some(isVisible))
+  );
+  const userSrcs = [];
+  const seenUser = new Set();
+  for (const u of document.querySelectorAll(userSel)) {
+    for (const img of u.querySelectorAll('img')) {
+      const s = img.currentSrc || img.src || '';
+      if (s && !seenUser.has(s)) {
+        seenUser.add(s);
+        userSrcs.push(s);
+      }
+    }
+  }
+  const images = [];
+  const seenImg = new Set();
+  let mediaLoading = false;
+  if (turnRoot) {
+    for (const img of turnRoot.querySelectorAll('img')) {
+      if (img.closest(userSel)) continue;
+      const src = img.currentSrc || img.src || '';
+      if (!src || excluded.has(src) || seenUser.has(src) || src.startsWith('data:image/svg')) continue;
+      if (/avatar|profile|favicon/i.test(src)) continue;
+      const natW = img.naturalWidth || img.width || 0;
+      const natH = img.naturalHeight || img.height || 0;
+      const inGen = Boolean(img.closest(
+        '[data-testid="generated-image-preview"], [data-testid="generated-image-gallery"], [data-web-image-tile]'
+      ));
+      const isGenHost = src.includes('oaiusercontent.com') || src.includes('/backend-api/estuary') || src.includes('/backend-api/files');
+      const isCandidate = inGen
+        || (natW >= 256 && natH >= 256)
+        || (isGenHost && natW >= 128 && natH >= 128)
+        || (src.startsWith('blob:') && (natW === 0 || natW >= 64));
+      if (!isCandidate) continue;
+      const loaded = Boolean(img.complete && img.naturalWidth > 0);
+      if (!loaded) {
+        mediaLoading = true;
+        continue;
+      }
+      if (!seenImg.has(src)) {
+        seenImg.add(src);
+        images.push(src);
+      }
+    }
+    const galleries = [...turnRoot.querySelectorAll('[data-testid="generated-image-gallery"], [data-web-image-tile]')]
+      .filter((g) => !g.closest(userSel));
+    if (galleries.length) {
+      const hasLoadedGalleryImg = galleries.some((g) =>
+        [...g.querySelectorAll('img')].some((i) => !i.closest(userSel) && i.complete && i.naturalWidth > 0)
+      );
+      if (!hasLoadedGalleryImg) mediaLoading = true;
+    }
+  }
+  return {
+    turn_count: turnCount,
+    stop_count: stopCount,
+    has_actions: hasActions,
+    media_loading: mediaLoading,
+    images,
+    user_srcs: userSrcs,
+  };
+}"""
 
 
 async def _find_upload_input(page: Any, *, multi: bool, timeout_s: float = 10.0) -> Any:
@@ -210,7 +337,11 @@ class ChatGPTWebProvider:
 
     @staticmethod
     async def _collect_excluded_img_srcs(page: Any, *, user_only: bool = False) -> list[str]:
-        selector = '[data-message-author-role="user"] img, [data-turn="user"] img' if user_only else 'img'
+        selector = (
+            ", ".join(f"{part.strip()} img" for part in CHATGPT_USER_TURN_SELECTOR.split(","))
+            if user_only
+            else "img"
+        )
         return await page.evaluate(
             "(sel) => [...document.querySelectorAll(sel)].map(i => i.currentSrc || i.src || '').filter(Boolean)",
             selector,
@@ -221,23 +352,46 @@ class ChatGPTWebProvider:
         last_turn: Any, exclude_srcs: list[str] | None = None
     ) -> list[str]:
         return await last_turn.evaluate(
-            """(el, excludeList) => {
-                const excluded = new Set(excludeList || []);
+            """(el, cfg) => {
+                const excluded = new Set(cfg.exclude_srcs || []);
+                const userSel = cfg.user_selector;
                 return [...el.querySelectorAll('img')]
                     .filter(img => {
-                        if (img.closest('[data-message-author-role="user"], [data-turn="user"]')) return false;
+                        if (img.closest(userSel)) return false;
                         const src = img.currentSrc || img.src || '';
                         if (!src || excluded.has(src) || src.startsWith('data:image/svg')) return false;
                         if (/avatar|profile|favicon/i.test(src)) return false;
                         const w = img.naturalWidth || img.width || 0;
                         const h = img.naturalHeight || img.height || 0;
-                        const isGenHost = src.includes('oaiusercontent.com') || src.includes('/backend-api/estuary');
-                        return (w >= 256 && h >= 256) || (isGenHost && w >= 128 && h >= 128);
+                        const inGen = Boolean(img.closest(
+                            '[data-testid="generated-image-preview"], [data-testid="generated-image-gallery"], [data-web-image-tile]'
+                        ));
+                        const isGenHost = src.includes('oaiusercontent.com') || src.includes('/backend-api/estuary') || src.includes('/backend-api/files');
+                        return inGen
+                            || (w >= 256 && h >= 256)
+                            || (isGenHost && w >= 128 && h >= 128)
+                            || (src.startsWith('blob:') && (w === 0 || w >= 64));
                     })
                     .map(img => img.currentSrc || img.src || '');
             }""",
-            list(exclude_srcs or []),
+            {"exclude_srcs": list(exclude_srcs or []), "user_selector": CHATGPT_USER_TURN_SELECTOR},
         )
+
+    @staticmethod
+    async def _snapshot_turn_state(
+        page: Any, exclude_srcs: set[str] | list[str] | None = None
+    ) -> dict[str, Any]:
+        snap = await page.evaluate(
+            CHATGPT_TURN_SNAPSHOT_JS,
+            {
+                "user_selector": CHATGPT_USER_TURN_SELECTOR,
+                "assistant_selector": CHATGPT_ASSISTANT_TURN_SELECTOR,
+                "stop_selector": CHATGPT_STOP_BUTTON_SELECTOR,
+                "actions_selector": CHATGPT_COMPLETION_ACTION_SELECTOR,
+                "exclude_srcs": list(exclude_srcs or []),
+            },
+        )
+        return dict(snap or {})
 
     def submit(self, step: StepSpec) -> RemoteRef:
         return asyncio.run(self.submit_async(step))
@@ -295,7 +449,8 @@ class ChatGPTWebProvider:
                         await page.wait_for_timeout(2000)
                         excluded_srcs.update(await self._collect_excluded_img_srcs(page))
 
-                    before_turns = await page.locator(CHATGPT_ASSISTANT_TURN_SELECTOR).count()
+                    before_snap = await self._snapshot_turn_state(page, excluded_srcs)
+                    before_turns = int(before_snap.get("turn_count") or 0)
                     await composer.click()
                     await composer.fill(step.prompt)
                     await page.wait_for_timeout(300)
@@ -313,26 +468,34 @@ class ChatGPTWebProvider:
                     deadline = time.monotonic() + timeout_s
                     saved_paths: list[str] = []
                     timed_out = True
+                    media_loading_polls = 0
                     while time.monotonic() < deadline:
                         if self.guard.abort_event is not None and self.guard.abort_event.is_set():
                             self.guard.check_circuit_breaker()
                         await page.wait_for_timeout(2000)
                         self.guard.check_circuit_breaker()
                         self.guard.assert_chat_url(page.url)
-                        excluded_srcs.update(await self._collect_excluded_img_srcs(page, user_only=True))
-                        stop_count = await page.locator(CHATGPT_STOP_BUTTON_SELECTOR).count()
-                        turns = page.locator(CHATGPT_ASSISTANT_TURN_SELECTOR)
-                        turn_count = await turns.count()
+                        snap = await self._snapshot_turn_state(page, excluded_srcs)
+                        excluded_srcs.update(snap.get("user_srcs") or [])
+                        stop_count = int(snap.get("stop_count") or 0)
+                        turn_count = int(snap.get("turn_count") or 0)
                         if turn_count > before_turns and stop_count == 0:
-                            last_turn = turns.nth(turn_count - 1)
-                            has_actions = await last_turn.locator(CHATGPT_COMPLETION_ACTION_SELECTOR).count() > 0
+                            has_actions = bool(snap.get("has_actions"))
+                            media_loading = bool(snap.get("media_loading"))
                             if ref_files and not has_actions and (time.monotonic() - submit_ts) < 12.0:
                                 continue
-                            imgs = await self._extract_generated_images(last_turn, list(excluded_srcs))
+                            if media_loading and media_loading_polls < 20:
+                                media_loading_polls += 1
+                                continue
+                            imgs = list(snap.get("images") or [])
                             if not imgs and has_actions:
                                 await page.wait_for_timeout(2000)
-                                excluded_srcs.update(await self._collect_excluded_img_srcs(page, user_only=True))
-                                imgs = await self._extract_generated_images(last_turn, list(excluded_srcs))
+                                snap = await self._snapshot_turn_state(page, excluded_srcs)
+                                excluded_srcs.update(snap.get("user_srcs") or [])
+                                if bool(snap.get("media_loading")) and media_loading_polls < 20:
+                                    media_loading_polls += 1
+                                    continue
+                                imgs = list(snap.get("images") or [])
                             if imgs:
                                 for idx, src in enumerate(imgs):
                                     out_file = await self._save_img_from_context(
@@ -344,7 +507,7 @@ class ChatGPTWebProvider:
                                     saved_paths.append(str(out_file))
                                 timed_out = False
                                 break
-                            if has_actions and (time.monotonic() - submit_ts) >= 12.0:
+                            if has_actions and not bool(snap.get("media_loading")) and (time.monotonic() - submit_ts) >= 12.0:
                                 timed_out = False
                                 break
 

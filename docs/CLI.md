@@ -15,7 +15,7 @@ vf [OPTIONS] COMMAND [ARGS]...
 | Option | Description |
 | --- | --- |
 | `--version` | Show the version and exit. |
-| `--workspace PATH` | VideoFactory workspace root (defaults to current directory). |
+| `--workspace PATH` | VideoFactory workspace root (defaults to VF_WORKSPACE or current directory). |
 | `--help` | Show this message and exit. |
 
 ## `vf assemble`

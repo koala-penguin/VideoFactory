@@ -35,7 +35,8 @@ from .state import StateStore
 
 
 def default_workspace_root() -> Path:
-    return Path(os.environ.get("VF_WORKSPACE", Path.cwd()))
+    raw = (os.environ.get("VF_WORKSPACE") or "").strip()
+    return (Path(raw) if raw else Path.cwd()).resolve()
 
 
 async def _run_tool(fn: Callable[[], str]) -> str:

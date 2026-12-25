@@ -526,4 +526,118 @@ def test_wait_for_answer_ignores_sidebar_until_stopped_and_out_of_videos_quota()
     ) == (ErrorClass.QUOTA, "no")
 
 
+def test_menu_label_regex_and_react_auto_switch() -> None:
+    from videofactory.providers.gemini_web import _menu_label_regex
+
+    rx = _menu_label_regex("Auto")
+    assert rx.search("AutoAdapts to your needs")
+    assert rx.search("Auto Adapts to your needs")
+    assert rx.search("Auto")
+    assert not rx.search("Automation")
+    assert not rx.search("Neon Medium")
+
+    class _Loc:
+        def __init__(self, page: "_Page", kind: str, pattern=None) -> None:
+            self._page = page
+            self._kind = kind
+            self._pattern = pattern
+
+        @property
+        def first(self) -> "_Loc":
+            return self
+
+        def filter(self, has_text=None, **_kw) -> "_Loc":
+            return _Loc(self._page, self._kind, has_text)
+
+        async def count(self) -> int:
+            if self._kind == "picker":
+                return 1
+            if self._kind == "item":
+                if not self._page.menu_open:
+                    return 0
+                return 1 if (self._pattern is None or self._pattern.search(self._page.item_text)) else 0
+            return 0
+
+        async def inner_text(self) -> str:
+            return self._page.mode_text
+
+        async def get_attribute(self, name: str) -> str | None:
+            return "Selected model: Neon Medium" if name == "aria-label" else None
+
+        async def click(self) -> None:
+            if self._kind == "picker":
+                self._page.clicks += 1
+                self._page.menu_open = True
+            elif self._kind == "item":
+                self._page.mode_text = "Auto\nkeyboard_arrow_down"
+                self._page.menu_open = False
+
+    class _Page:
+        def __init__(self) -> None:
+            self.mode_text = "Neon Medium\nkeyboard_arrow_down"
+            self.item_text = "AutoAdapts to your needs"
+            self.menu_open = False
+            self.clicks = 0
+
+        def locator(self, sel: str) -> _Loc:
+            if 'data-test-id="bard-mode-menu-button"' in sel:
+                return _Loc(self, "picker")
+            if '[role="menu"] [role="menuitemradio"]' in sel:
+                return _Loc(self, "item")
+            return _Loc(self, "other")
+
+        async def wait_for_timeout(self, _ms: int) -> None:
+            return None
+
+    fake = _Page()
+    asyncio.run(GeminiWebProvider()._ensure_model_mode(fake, "Auto"))
+    assert fake.clicks == 1
+    assert fake.mode_text.startswith("Auto")
+
+
+def test_wait_for_answer_react_image_states_and_stop_button() -> None:
+    class _Loc:
+        def __init__(self, count_val: int) -> None:
+            self._count_val = count_val
+
+        async def count(self) -> int:
+            return self._count_val
+
+    class _StateSeqPage:
+        def __init__(self, states: list[dict], stop_counts: list[int] | None = None) -> None:
+            self._states = states
+            self._stop_counts = stop_counts or [0] * len(states)
+            self._idx = 0
+
+        async def evaluate(self, _script: str) -> dict:
+            cur = self._states[min(self._idx, len(self._states) - 1)]
+            return cur
+
+        def locator(self, sel: str) -> _Loc:
+            if 'data-test-id="stop-button"' in sel:
+                val = self._stop_counts[min(self._idx, len(self._stop_counts) - 1)]
+                return _Loc(val)
+            return _Loc(0)
+
+        async def wait_for_timeout(self, _ms: int) -> None:
+            self._idx += 1
+
+    # Waits through streaming, thinking_active, stop-button, and media_loading until settled image.
+    states = [
+        {"count": 0, "text": "", "media": []},
+        {"count": 1, "text": "", "media": [], "turn_status": "streaming", "thinking_active": True, "media_loading": False},
+        {"count": 1, "text": "", "media": [{"kind": "image", "src": "https://lh3.googleusercontent.com/x"}], "turn_status": "in_progress", "thinking_active": False, "media_loading": True},
+        {"count": 1, "text": "", "media": [{"kind": "image", "src": "https://lh3.googleusercontent.com/x"}], "turn_status": "settled", "thinking_active": False, "media_loading": False},
+        {"count": 1, "text": "", "media": [{"kind": "image", "src": "https://lh3.googleusercontent.com/x"}], "turn_status": "settled", "thinking_active": False, "media_loading": False},
+        {"count": 1, "text": "", "media": [{"kind": "image", "src": "https://lh3.googleusercontent.com/x"}], "turn_status": "settled", "thinking_active": False, "media_loading": False},
+    ]
+    stops = [0, 1, 0, 0, 0, 0]
+    page = _StateSeqPage(states, stops)
+    res = asyncio.run(GeminiWebProvider._wait_for_answer(page, 0, 15, expected_kind="image"))
+    assert res["done"] is True
+    assert res["turn_status"] == "settled"
+    assert res["media"][0]["kind"] == "image"
+    assert page._idx >= 4  # did not finish during streaming/media_loading
+
+
 

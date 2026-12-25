@@ -264,6 +264,93 @@ def _parse_gflow_error(
     return err_cls, charged, summary
 
 
+def _parse_credits_payload(stdout: str) -> tuple[dict[str, Any] | None, float | None]:
+    """Extract the credit payload and numeric balance from `gflow credits user -o json`."""
+    objs = [obj for obj in _parse_json_objects(stdout) if not _is_warning_log_obj(obj)]
+    if not objs:
+        return None, None
+    cdata: dict[str, Any] | None = None
+    for obj in reversed(objs):
+        if any(k in obj for k in ("credits", "balance", "authenticated", "status")):
+            cdata = obj
+            break
+    if cdata is None:
+        cdata = objs[-1]
+    raw_cred = cdata.get("credits")
+    if raw_cred is None:
+        raw_cred = cdata.get("balance")
+    credits_val: float | None = None
+    if raw_cred is not None:
+        try:
+            credits_val = float(raw_cred)
+        except (TypeError, ValueError):
+            credits_val = None
+    return cdata, credits_val
+
+
+def _extract_preflight_reason(stdout: str, stderr: str) -> str:
+    """Extract a concise diagnostic reason from failed `gflow auth status` output."""
+    for blob in (stderr, stdout):
+        for parsed in reversed(_parse_json_objects(blob or "")):
+            if _is_warning_log_obj(parsed):
+                continue
+            if (
+                "problem" in parsed
+                or "error_class" in parsed
+                or isinstance(parsed.get("error"), dict)
+                or parsed.get("status") == "fail"
+            ):
+                problem = parsed.get("problem") if isinstance(parsed.get("problem"), dict) else {}
+                err_obj = parsed.get("error") if isinstance(parsed.get("error"), dict) else {}
+                err_name = str(
+                    parsed.get("error_class")
+                    or err_obj.get("class")
+                    or parsed.get("generation_status")
+                    or ""
+                ).strip()
+                title = str(problem.get("title") or err_obj.get("title") or "").strip()
+                detail = str(
+                    problem.get("detail")
+                    or err_obj.get("detail")
+                    or parsed.get("error_message")
+                    or parsed.get("detail")
+                    or ""
+                ).strip()
+                msg = detail or title
+                if err_name and msg:
+                    return f"{err_name}: {msg}"[:260]
+                if err_name or msg:
+                    return (err_name or msg)[:260]
+
+    meaningful: list[str] = []
+    for blob in (stderr, stdout):
+        in_path_field = False
+        for raw_line in _strip_warning_lines(blob or "").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            low = line.lower()
+            if low.startswith(("profile:", "cookies_path:")):
+                in_path_field = True
+                continue
+            if low.startswith(("exists:", "cookies_present:", "browser_engine:", "probing flow session")):
+                in_path_field = False
+                continue
+            if in_path_field:
+                is_path_cont = (
+                    (len(line) >= 3 and line[1:3] == ":\\")
+                    or line.startswith(("/", "\\"))
+                    or ("\\" in line and " " not in line)
+                    or (" " not in line and not line.endswith("."))
+                )
+                if is_path_cont:
+                    continue
+                in_path_field = False
+            meaningful.append(line)
+    compact = " ".join(" ".join(meaningful).split())
+    return compact[:260]
+
+
 class FlowProvider:
     """Credit-safe wrapper around isolated gflow-cli (--json, --out-file, --max-credits)."""
 
@@ -318,6 +405,20 @@ class FlowProvider:
     def _exe_exists(self) -> bool:
         return Path(self.gflow_exe).is_file() or shutil.which(self.gflow_exe) is not None
 
+    def _fetch_credits(self, *, timeout: int = 30) -> tuple[subprocess.CompletedProcess[str] | None, dict[str, Any] | None, float | None]:
+        try:
+            cred_res = self._run(
+                ["credits", "user", "-o", "json"],
+                timeout=timeout,
+                error_class_on_timeout=ErrorClass.PRE_SUBMIT,
+            )
+        except Exception:
+            return None, None, None
+        if cred_res.returncode != 0 or not (cred_res.stdout or "").strip():
+            return cred_res, None, None
+        cdata, credits_val = _parse_credits_payload(cred_res.stdout)
+        return cred_res, cdata, credits_val
+
     def preflight(self) -> AccountStatus:
         if not self._exe_exists():
             return AccountStatus(
@@ -326,42 +427,80 @@ class FlowProvider:
                 detail=f"gflow executable not found at {self.gflow_exe}",
             )
         try:
-            # Verified against gflow-cli 0.107.0: `auth status` takes no -o flag and may probe Flow.
+            # Verified against gflow-cli 0.107.0+: `auth status` takes no -o flag and may probe Flow.
             res = self._run(
                 ["auth", "status"],
-                timeout=60,
+                timeout=90,
                 error_class_on_timeout=ErrorClass.PRE_SUBMIT,
             )
         except ProviderError as exc:
             return AccountStatus(backend=self.name, ready=False, detail=str(exc))
 
-        if res.returncode != 0:
+        if res.returncode == 0:
+            _cred_res, _cdata, credits_val = self._fetch_credits(timeout=30)
             return AccountStatus(
                 backend=self.name,
-                ready=False,
-                detail="Not signed in to Google Flow. Run: vf login flow",
+                ready=True,
+                detail="Google Flow session active",
+                credits=credits_val,
             )
-        credits_val: float | None = None
-        try:
-            cred_res = self._run(
-                ["credits", "user", "-o", "json"],
-                timeout=30,
-                error_class_on_timeout=ErrorClass.PRE_SUBMIT,
+
+        combined_lower = f"{res.stdout}\n{res.stderr}".lower()
+        no_cookies = any(
+            tok in combined_lower
+            for tok in ("cookies_present: false", "exists: false", "has no session")
+        )
+        if not no_cookies:
+            cred_res, cdata, credits_val = self._fetch_credits(timeout=60)
+            fallback_ok = (
+                cred_res is not None
+                and cred_res.returncode == 0
+                and cdata is not None
+                and (
+                    cdata.get("authenticated") is True
+                    or (
+                        cdata.get("status") == "ok"
+                        and cdata.get("authenticated") is not False
+                        and credits_val is not None
+                    )
+                )
             )
-            if cred_res.returncode == 0 and cred_res.stdout.strip():
-                cdata = json.loads(cred_res.stdout)
-                raw_cred = cdata.get("credits")
-                if raw_cred is None:
-                    raw_cred = cdata.get("balance")
-                if raw_cred is not None:
-                    credits_val = float(raw_cred)
-        except Exception:
-            pass
+            if fallback_ok:
+                return AccountStatus(
+                    backend=self.name,
+                    ready=True,
+                    detail="Google Flow session active",
+                    credits=credits_val,
+                )
+
+        reason = _extract_preflight_reason(res.stdout, res.stderr)
+        reason_lower = reason.lower()
+        is_auth_failure = no_cookies or any(
+            tok in reason_lower
+            for tok in (
+                "no sign-in",
+                "not to the flow app",
+                "not signed in",
+                "has no session",
+                "expired",
+                "revoked",
+                "auth login",
+            )
+        )
+        if is_auth_failure:
+            detail = (
+                f"Not signed in to Google Flow ({reason}). Run: vf login flow"
+                if reason
+                else "Not signed in to Google Flow. Run: vf login flow"
+            )
+        elif reason:
+            detail = f"Google Flow check failed (exit {res.returncode}): {reason}"
+        else:
+            detail = "Not signed in to Google Flow. Run: vf login flow"
         return AccountStatus(
             backend=self.name,
-            ready=True,
-            detail="Google Flow session active",
-            credits=credits_val,
+            ready=False,
+            detail=detail,
         )
 
     def _latest_project_id(self, profile_args: list[str] | None = None) -> str | None:

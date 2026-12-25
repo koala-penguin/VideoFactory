@@ -18,7 +18,7 @@ from rich.table import Table
 from . import __version__
 from .browser_guard import profile_dir, resolve_browser_executable
 from .manifest import load_manifest
-from .mcp_server import build_orchestrator, run_mcp
+from .mcp_server import build_orchestrator, default_workspace_root, run_mcp
 from .providers.comfyui import ComfyUIProvider
 from .providers.flow import default_gflow_exe
 from .providers.local_media import assemble_video
@@ -35,14 +35,22 @@ console = Console(stderr=True)
 @click.option(
     "--workspace",
     type=click.Path(path_type=Path),
-    default=Path.cwd(),
-    help="VideoFactory workspace root (defaults to current directory).",
+    envvar="VF_WORKSPACE",
+    default=None,
+    help="VideoFactory workspace root (defaults to VF_WORKSPACE or current directory).",
 )
 @click.pass_context
-def main(ctx: click.Context, workspace: Path) -> None:
+def main(ctx: click.Context, workspace: Path | None) -> None:
     """VideoFactory: frugal multi-backend AI video production suite."""
     ctx.ensure_object(dict)
-    ctx.obj["workspace"] = workspace.resolve()
+    if workspace is None or (
+        ctx.get_parameter_source("workspace") == click.core.ParameterSource.ENVIRONMENT
+        and not (os.environ.get("VF_WORKSPACE") or "").strip()
+    ):
+        resolved = default_workspace_root()
+    else:
+        resolved = workspace.resolve()
+    ctx.obj["workspace"] = resolved
 
 
 def _tool_path(name: str) -> str | None:
