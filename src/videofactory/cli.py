@@ -333,7 +333,7 @@ def comfy_models(folder: str | None) -> None:
 
 
 @main.command()
-@click.argument("service", type=click.Choice(["flow", "chatgpt", "gemini", "notebooklm"]))
+@click.argument("service", type=click.Choice(["flow", "chatgpt", "gemini", "notebooklm", "muse"]))
 @click.option("--account", default="default", help="Account profile label.")
 @click.pass_context
 def login(ctx: click.Context, service: str, account: str) -> None:
@@ -374,6 +374,16 @@ def login(ctx: click.Context, service: str, account: str) -> None:
             profile_root=root / "profiles",
             account=account,
             work_dir=root / "outputs" / "gemini_web",
+        )
+        prov.login_interactive()
+    elif service == "muse":
+        from .providers.muse_web import MuseWebProvider
+
+        prov = MuseWebProvider(
+            profile_path=profile_dir(root / "profiles", "muse_web", account),
+            profile_root=root / "profiles",
+            account=account,
+            work_dir=root / "outputs" / "muse_web",
         )
         prov.login_interactive()
 
@@ -488,6 +498,53 @@ def flow_image(
         target = payload.get("out_file") or (payload["files"][0] if payload["files"] else "")
         fb = f" (fallback from {payload['fallback_from']})" if payload.get("fallback_from") else ""
         click.echo(f"Flow image ({payload['model']}{fb}, {payload['aspect']}, 0 credits): {target}")
+
+
+@main.command("muse-image")
+@click.option("--prompt", required=True, type=str, help="Image generation prompt.")
+@click.option("--aspect", default="16:9", type=str, help="Aspect ratio (16:9, 9:16, 1:1, 4:3, 3:4).")
+@click.option("--ref", "refs", multiple=True, type=str, help="Reference image path (repeatable, max 10).")
+@click.option("--out-file", default=None, type=str, help="Optional destination path to copy the generated image.")
+@click.option("--character-profile", is_flag=True, default=False, help="Generate a 4-panel character turnaround reference sheet.")
+@click.option("--allow-fallback", is_flag=True, default=False, help="Allow fallback to other image backends if Muse fails.")
+@click.option("--seed", default=0, type=int, help="Cache variation seed (0 shares default SHA-256 cache).")
+@click.option("--account", default="default", type=str, help="Muse Web account profile name.")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Emit machine-readable JSON to stdout.")
+@click.pass_context
+def muse_image(
+    ctx: click.Context,
+    prompt: str,
+    aspect: str,
+    refs: tuple[str, ...],
+    out_file: str | None,
+    character_profile: bool,
+    allow_fallback: bool,
+    seed: int,
+    account: str,
+    as_json: bool,
+) -> None:
+    """Generate a 0-credit image or character sheet via Meta Muse Web (muse.ai)."""
+    import json as _json
+
+    from .muse_image import run_muse_image
+
+    root: Path = ctx.obj["workspace"]
+    payload = run_muse_image(
+        root,
+        prompt=prompt,
+        aspect=aspect,
+        reference_images=list(refs) if refs else None,
+        out_file=out_file,
+        character_profile=character_profile,
+        allow_fallback=allow_fallback,
+        account=account,
+        seed=seed,
+    )
+    if as_json:
+        click.echo(_json.dumps(payload, indent=2))
+    else:
+        target = payload.get("out_file") or (payload["files"][0] if payload["files"] else "")
+        click.echo(f"Muse image ({payload['model']}, {payload['aspect']}, 0 credits): {target}")
 
 
 @main.command()

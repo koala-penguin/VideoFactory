@@ -15,6 +15,7 @@ from . import __version__
 from .browser_guard import profile_dir
 from .flow_image import run_flow_image
 from .manifest import DailyBudgetConfig, ProjectManifest, StepManifest, load_manifest
+from .muse_image import run_muse_image
 from .orchestrator import Orchestrator
 from .models import ModelRegistry
 from .plugins import (
@@ -30,6 +31,7 @@ from .providers.comfyui import ComfyUIProvider
 from .providers.flow import FlowProvider, default_gflow_exe
 from .providers.gemini_web import GeminiWebProvider
 from .providers.local_media import assemble_video
+from .providers.muse_web import MuseWebProvider
 from .providers.notebooklm import NotebookLMProvider
 from .state import StateStore
 
@@ -82,6 +84,13 @@ def build_provider_factory(root: Path, state: StateStore, plugins: PluginDiscove
                 account=acct,
                 work_dir=root / "outputs" / "gemini_web",
             )
+        if backend == "muse_web":
+            return MuseWebProvider(
+                profile_path=profile_dir(profiles, "muse_web", acct),
+                profile_root=profiles,
+                account=acct,
+                work_dir=root / "outputs" / "muse_web",
+            )
         if backend == "notebooklm":
             return NotebookLMProvider(
                 work_dir=root / "outputs" / "notebooklm",
@@ -103,7 +112,7 @@ def build_orchestrator(root: Path, state: StateStore) -> Orchestrator:
     factory = build_provider_factory(root, state, plugins)
     providers = {
         name: factory(name, "default")
-        for name in ("comfyui", "flow", "chatgpt_web", "gemini_web", "notebooklm")
+        for name in ("comfyui", "flow", "chatgpt_web", "gemini_web", "muse_web", "notebooklm")
     }
     for name in sorted(plugins.plugins):
         try:
@@ -358,6 +367,41 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                 account=account,
                 seed=seed,
                 project=project,
+                orchestrator_builder=build_orchestrator,
+            )
+            return json.dumps(payload, indent=2)
+
+        return await _run_tool(_sync)
+
+    @server.tool()
+    async def vf_muse_image(
+        prompt: str,
+        aspect: str = "16:9",
+        reference_images: list[str] | None = None,
+        out_file: str | None = None,
+        character_profile: bool = False,
+        allow_fallback: bool = False,
+        account: str = "default",
+        seed: int = 0,
+    ) -> str:
+        """Generate an image via Meta Muse Web (muse.ai, 0 credits) through Orchestrator.
+
+        Supports text-to-image, multi-reference image composition (up to 10 refs), and
+        4-panel character turnaround reference sheets, with cross-process pacing & cooldown
+        rate-limit protection.
+        """
+
+        def _sync() -> str:
+            payload = run_muse_image(
+                root,
+                prompt=prompt,
+                aspect=aspect,
+                reference_images=reference_images,
+                out_file=out_file,
+                character_profile=character_profile,
+                allow_fallback=allow_fallback,
+                account=account,
+                seed=seed,
                 orchestrator_builder=build_orchestrator,
             )
             return json.dumps(payload, indent=2)

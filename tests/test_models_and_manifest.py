@@ -38,10 +38,11 @@ def test_cloud_first_default_and_complexity_chains() -> None:
 
     # Default mode is cloud_first with flow #1
     img_chain = reg.route_chain("image.generate")
-    assert [m.id for m in img_chain[:4]] == [
+    assert [m.id for m in img_chain[:5]] == [
         "flow:nano2",
         "chatgpt_web:image",
         "gemini_web:image",
+        "muse_web:image",
         "comfyui:flux2-klein-9b",
     ]
 
@@ -141,11 +142,12 @@ def test_character_profile_routing_prompt_and_validation() -> None:
 
     reg = ModelRegistry()
     chain = reg.route_chain("character.profile", routing_mode="cloud_first")
-    assert [m.id for m in chain[:5]] == [
+    assert [m.id for m in chain[:6]] == [
         "flow:nano-pro",
         "flow:nano2",
         "chatgpt_web:image",
         "gemini_web:image",
+        "muse_web:image",
         "comfyui:flux2-klein-9b",
     ]
 

@@ -58,6 +58,7 @@
             "flow",
             "gemini_web",
             "local",
+            "muse_web",
             "notebooklm"
           ],
           "default": "auto"
@@ -97,6 +98,7 @@
                 "local:ffmpeg-subtitle",
                 "local:ffmpeg-synth",
                 "local:pillow-synth",
+                "muse_web:image",
                 "nano-pro",
                 "nano2",
                 "nano2-lite",

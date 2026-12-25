@@ -141,12 +141,12 @@ vf flow-image [OPTIONS]
 Open interactive headed browser login for one isolated service profile.
 
 ```text
-vf login [OPTIONS] {flow|chatgpt|gemini|notebooklm}
+vf login [OPTIONS] {flow|chatgpt|gemini|notebooklm|muse}
 ```
 
 | Option | Description |
 | --- | --- |
-| `{flow\|chatgpt\|gemini\|notebooklm}` |  |
+| `{flow\|chatgpt\|gemini\|notebooklm\|muse}` |  |
 | `--account TEXT` | Account profile label. |
 | `--help` | Show this message and exit. |
 
@@ -175,6 +175,27 @@ vf models [OPTIONS]
 | `--type TEXT` | Only models for this step type, in routing order. |
 | `--mode [cloud_first\|local_first]` | Routing mode for --type ordering (default: the registry default). |
 | `--json` | Print as JSON. |
+| `--help` | Show this message and exit. |
+
+## `vf muse-image`
+
+Generate a 0-credit image or character sheet via Meta Muse Web (muse.ai).
+
+```text
+vf muse-image [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--prompt TEXT` | Image generation prompt.  [required] |
+| `--aspect TEXT` | Aspect ratio (16:9, 9:16, 1:1, 4:3, 3:4). |
+| `--ref TEXT` | Reference image path (repeatable, max 10). |
+| `--out-file TEXT` | Optional destination path to copy the generated image. |
+| `--character-profile` | Generate a 4-panel character turnaround reference sheet. |
+| `--allow-fallback` | Allow fallback to other image backends if Muse fails. |
+| `--seed INTEGER` | Cache variation seed (0 shares default SHA-256 cache). |
+| `--account TEXT` | Muse Web account profile name. |
+| `--json` | Emit machine-readable JSON to stdout. |
 | `--help` | Show this message and exit. |
 
 ## `vf plan`

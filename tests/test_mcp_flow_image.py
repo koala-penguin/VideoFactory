@@ -139,7 +139,7 @@ def test_vf_flow_image_default_t2i_and_out_file(
     fake_flow = _FakeFlowImageProvider(tmp_path / "flow_work")
     spies = {
         name: _SpyFallbackProvider(name)
-        for name in ("comfyui", "chatgpt_web", "gemini_web", "notebooklm")
+        for name in ("comfyui", "chatgpt_web", "gemini_web", "muse_web", "notebooklm")
     }
 
     def _fake_factory(root: Path, state: Any, plugins: Any = None):
@@ -276,6 +276,7 @@ def test_vf_flow_image_no_fallback_by_default(
     spies = {
         "chatgpt_web": _SpyFallbackProvider("chatgpt_web"),
         "gemini_web": _SpyFallbackProvider("gemini_web"),
+        "muse_web": _SpyFallbackProvider("muse_web"),
         "comfyui": _SpyFallbackProvider("comfyui"),
         "notebooklm": _SpyFallbackProvider("notebooklm"),
     }
@@ -324,7 +325,7 @@ def test_vf_flow_image_allow_model_fallback_switches_flow_pool_only(
     fake_flow = _PoolQuotaFlowProvider(tmp_path / "flow_work", quota_models={"flow:nano3"})
     spies = {
         name: _SpyFallbackProvider(name)
-        for name in ("chatgpt_web", "gemini_web", "comfyui", "notebooklm")
+        for name in ("chatgpt_web", "gemini_web", "muse_web", "comfyui", "notebooklm")
     }
 
     def _fake_factory(root: Path, state: Any, plugins: Any = None):

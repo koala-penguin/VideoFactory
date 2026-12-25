@@ -91,7 +91,7 @@ def run_flow_image(
             "flow": DailyBudgetConfig(max_attempts=daily_attempts, max_credits=0.0)
         }
         if allow_fallback:
-            for fb in ("chatgpt_web", "gemini_web", "comfyui"):
+            for fb in ("chatgpt_web", "gemini_web", "muse_web", "comfyui"):
                 daily_budgets[fb] = DailyBudgetConfig(
                     max_attempts=daily_attempts, max_credits=0.0
                 )

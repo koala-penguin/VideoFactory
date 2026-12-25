@@ -170,6 +170,14 @@ models:
     cost_class: free
     notes: "ChatGPT Web CHAT-only image generation (hard-blocked from Work/Codex)"
 
+  muse_web:image:
+    backend: muse_web
+    task_types: ["image.generate", "image.edit", "character.profile"]
+    cost_tier: TIER_1_WEB_FREE_QUOTA
+    cost_class: free
+    max_refs: 10
+    notes: "Meta Muse Image via muse.ai web (0 credits; weekly token allowance & rate limit)"
+
   notebooklm:research:
     backend: notebooklm
     task_types: ["research.script"]
@@ -275,14 +283,14 @@ models:
 
 cloud_first_routing:
   character.profile:
-    default: ["flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image", "comfyui:flux2-klein-9b"]
+    default: ["flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image", "muse_web:image", "comfyui:flux2-klein-9b"]
   image.generate:
-    default: ["flow:nano2", "chatgpt_web:image", "gemini_web:image", "comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1"]
-    high: ["flow:nano-pro", "chatgpt_web:image", "flow:nano2", "gemini_web:image", "comfyui:hidream-o1", "comfyui:flux2-klein-9b"]
-    text: ["flow:nano-pro", "chatgpt_web:image", "gemini_web:image", "flow:nano2", "comfyui:qwen-image-2.1"]
+    default: ["flow:nano2", "chatgpt_web:image", "gemini_web:image", "muse_web:image", "comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1"]
+    high: ["flow:nano-pro", "chatgpt_web:image", "flow:nano2", "gemini_web:image", "muse_web:image", "comfyui:hidream-o1", "comfyui:flux2-klein-9b"]
+    text: ["flow:nano-pro", "chatgpt_web:image", "gemini_web:image", "flow:nano2", "muse_web:image", "comfyui:qwen-image-2.1"]
     fast: ["flow:nano2-lite", "flow:nano2", "gemini_web:image", "comfyui:flux2-klein-9b"]
   image.edit:
-    default: ["flow:nano2", "flow:nano-pro", "comfyui:qwen-image-2.1"]
+    default: ["flow:nano2", "flow:nano-pro", "muse_web:image", "comfyui:qwen-image-2.1"]
   video.generate:
     default: ["flow:omni-1.2", "flow:veo-lite", "gemini_web:video", "comfyui:ltx-2.5", "comfyui:minimax-h3"]
     high: ["flow:omni-1.2", "gemini_web:video", "flow:veo-lite", "comfyui:minimax-h3", "comfyui:ltx-2.5"]
@@ -322,11 +330,11 @@ cloud_first_routing:
 
 local_first_routing:
   character.profile:
-    default: ["comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1", "flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image"]
+    default: ["comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1", "flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image", "muse_web:image"]
   image.generate:
-    default: ["comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1", "flow:nano2", "gemini_web:image", "chatgpt_web:image"]
+    default: ["comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1", "flow:nano2", "gemini_web:image", "chatgpt_web:image", "muse_web:image"]
   image.edit:
-    default: ["comfyui:qwen-image-2.1", "flow:nano2"]
+    default: ["comfyui:qwen-image-2.1", "flow:nano2", "muse_web:image"]
   video.generate:
     default: ["comfyui:ltx-2.5", "comfyui:minimax-h3", "flow:veo-lite", "flow:omni-1.2", "gemini_web:video"]
   video.hero:

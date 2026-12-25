@@ -46,7 +46,7 @@ from .providers.base import ErrorClass, Provider, ProviderError
 
 ENTRY_POINT_GROUP = "videofactory.providers"
 DISABLE_ENV = "VF_DISABLE_PLUGINS"
-BUILTIN_BACKENDS = frozenset({"comfyui", "flow", "chatgpt_web", "gemini_web", "notebooklm", "local"})
+BUILTIN_BACKENDS = frozenset({"comfyui", "flow", "chatgpt_web", "gemini_web", "muse_web", "notebooklm", "local"})
 REQUIRED_METHODS = ("preflight", "submit", "reconcile", "poll", "download")
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 MODELS_ATTR = "vf_models"
