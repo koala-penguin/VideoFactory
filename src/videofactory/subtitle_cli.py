@@ -197,19 +197,30 @@ def subtitle_build(
 
 
 def _convert_limits(
-    ctx: click.Context, config_file: Path | None, rewrap: bool, lint: bool, max_width: int, max_lines: int,
+    ctx: click.Context, config_file: Path | None, rewrap: bool, lint: bool,
+    max_width: int, max_lines: int, max_cps: float | None = None,
 ) -> tuple[int, int, dict[str, float]]:
     """The --rewrap width and line count and the --lint limits for ``convert``: the project's
-    ``[tool.videofactory.subtitle-check]`` values, except where --max-width or --max-lines was given."""
+    ``[tool.videofactory.subtitle-check]`` values, except where CLI options were given."""
     lint_limits: dict[str, float] = {"max_width": max_width, "max_lines": max_lines}
+    cli_cps = lint and max_cps is not None and ctx.get_parameter_source("max_cps") != click.core.ParameterSource.DEFAULT
+    if cli_cps and max_cps is not None:
+        lint_limits["max_cps"] = max_cps
     if not (rewrap or lint):
         return max_width, max_lines, lint_limits
     source, configured = _check_config(config_file)
     applied: dict[str, float] = {}
     for key, value in configured.items():
-        if key in ("max_width", "max_lines"):
+        if key == "max_cps":
+            if not lint or cli_cps:
+                continue
+        elif key in ("max_width", "max_lines"):
             if ctx.get_parameter_source(key) != click.core.ParameterSource.DEFAULT:
                 continue
+            if rewrap and key == "max_width" and value == 1:
+                raise click.ClickException(
+                    f"{source}: max-width must be 2 or more (or 0 to turn off) for --rewrap"
+                )
             if rewrap and value >= (2 if key == "max_width" else 1):  # 0 turns a check off; rewrap keeps its default
                 if key == "max_width":
                     max_width = int(value)
@@ -261,9 +272,9 @@ def _rewrap_and_report(cues: list[Cue], path: Path, max_width: int, max_lines: i
 @click.option("--rewrap", is_flag=True,
               help="Re-break the lines of cues wider than --max-width or longer than --max-lines; cues that fit stay as they are.")
 @click.option("--max-width", default=int(LINT_DEFAULTS["max_width"]), show_default=True, type=click.IntRange(min=2),
-              help="With --rewrap: widest line in columns (CJK characters count 2).")
+              help="With --rewrap or --lint: widest line in columns (CJK characters count 2).")
 @click.option("--max-lines", default=int(LINT_DEFAULTS["max_lines"]), show_default=True, type=click.IntRange(min=1),
-              help="With --rewrap: most lines per cue.")
+              help="With --rewrap or --lint: most lines per cue.")
 @click.option("--config", "config_file", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
               help="With --rewrap or --lint: pyproject.toml whose [tool.videofactory.subtitle-check] table sets "
                    "the limits (default: the nearest pyproject.toml from the current folder up).")
@@ -294,19 +305,21 @@ def subtitle_convert(
     SOURCE may be a folder: every .srt/.ass/.vtt under it that isn't already in the --to format is
     converted, next to the original or under --out-dir with the same subfolders.
 
-    --rewrap and --lint use the same [tool.videofactory.subtitle-check] limits in pyproject.toml as
-    `vf subtitle check`, unless --max-width or --max-lines is given.
+    --rewrap and --lint use [tool.videofactory.subtitle-check] limits in pyproject.toml as
+    `vf subtitle check` does; options given on the command line still win.
     """
     if not math.isfinite(shift):
         raise click.BadParameter("must be a finite number of seconds", param_hint="--shift")
     if config_file is not None and not (rewrap or lint):
         raise click.BadParameter("only --rewrap and --lint use the limits in it", param_hint="--config")
-    max_width, max_lines, lint_limits = _convert_limits(ctx, config_file, rewrap, lint, max_width, max_lines)
     if source.is_dir():
         if to_fmt is None:
             raise click.BadParameter("say which format to write, e.g. --to vtt", param_hint="--to")
         if out_file is not None:
             raise click.BadParameter("use --out-dir for a folder", param_hint="--out")
+        max_width, max_lines, lint_limits = _convert_limits(
+            ctx, config_file, rewrap, lint, max_width, max_lines, max_cps
+        )
         done = 0
         for path in _expand_folders((source,)):
             if path.suffix.lower() == f".{to_fmt}":
@@ -354,6 +367,9 @@ def subtitle_convert(
     changes = shift != 0 or plain or snap_fps or strip_sdh_notes or rewrap
     if out_file.resolve() == source.resolve() and not changes:
         raise click.BadParameter("output is the same file as the input", param_hint="--out")
+    max_width, max_lines, lint_limits = _convert_limits(
+        ctx, config_file, rewrap, lint, max_width, max_lines, max_cps
+    )
     if shift:
         cues = shift_cues(cues, shift)
     if strip_sdh_notes:
