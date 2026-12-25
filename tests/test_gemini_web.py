@@ -669,6 +669,8 @@ def test_managed_cdp_browser_window_modes(tmp_path: Path, monkeypatch) -> None:
     with prov._managed_cdp_browser(tmp_path / "prof", "https://gemini.google.com/app", window_mode="minimized"):
         pass
     min_args, min_kw = launches[-1]
+    assert "--disable-session-crashed-bubble" in min_args
+    assert "--hide-crash-restore-bubble" in min_args
     assert "--start-minimized" in min_args
     assert "--window-position=-32000,-32000" in min_args
     assert "--window-size=1280,900" in min_args
@@ -686,6 +688,8 @@ def test_managed_cdp_browser_window_modes(tmp_path: Path, monkeypatch) -> None:
     with prov._managed_cdp_browser(tmp_path / "prof", "https://gemini.google.com/app", window_mode="visible"):
         pass
     vis_args, vis_kw = launches[-1]
+    assert "--disable-session-crashed-bubble" in vis_args
+    assert "--hide-crash-restore-bubble" in vis_args
     assert "--headless=new" not in vis_args
     assert "--start-minimized" not in vis_args
     assert "startupinfo" not in vis_kw

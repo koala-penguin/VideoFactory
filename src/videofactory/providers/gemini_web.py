@@ -238,6 +238,8 @@ class GeminiWebProvider:
             f"--user-data-dir={resolved_profile}",
             "--no-first-run",
             "--no-default-browser-check",
+            "--disable-session-crashed-bubble",
+            "--hide-crash-restore-bubble",
             "--lang=en-US",
             "--accept-lang=en-US,en",
             "--disable-background-timer-throttling",

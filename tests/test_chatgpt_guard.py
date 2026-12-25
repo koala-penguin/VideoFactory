@@ -486,6 +486,8 @@ def test_window_mode_resolution_and_launch_options(monkeypatch: pytest.MonkeyPat
 
     opts_min = ChatGPTGuard.launch_options("minimized")
     assert opts_min["headless"] is False
+    assert "--disable-session-crashed-bubble" in opts_min["args"]
+    assert "--hide-crash-restore-bubble" in opts_min["args"]
     assert "--start-minimized" in opts_min["args"]
     assert "--window-position=-32000,-32000" in opts_min["args"]
     assert "--window-size=1280,900" in opts_min["args"]
@@ -497,6 +499,8 @@ def test_window_mode_resolution_and_launch_options(monkeypatch: pytest.MonkeyPat
 
     opts_vis = ChatGPTGuard.launch_options("visible")
     assert opts_vis["headless"] is False
+    assert "--disable-session-crashed-bubble" in opts_vis["args"]
+    assert "--hide-crash-restore-bubble" in opts_vis["args"]
     assert "--start-minimized" not in opts_vis["args"]
 
 
