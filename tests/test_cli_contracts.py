@@ -451,3 +451,86 @@ def test_flow_preflight_surfaces_lock_or_network_error_instead_of_not_signed_in(
     assert "ProfileLockedError" in st.detail
     assert "Another gflow or Chrome process holds the profile." in st.detail
     assert "Not signed in to Google Flow" not in st.detail
+
+
+def test_flow_model_quota_reached_classified_as_quota_with_reset_and_hint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from videofactory.providers.flow import _parse_gflow_error
+
+    quota_stderr = json.dumps(
+        {
+            "error_class": "ModelQuotaReachedError",
+            "problem": {
+                "title": "Flow's daily limit for this model is reached",
+                "detail": "Flow refused the submit: PUBLIC_ERROR_PER_MODEL_DAILY_QUOTA_REACHED_UPGRADEABLE (gRPC 8)",
+                "charged": "no",
+                "resets_at": "2026-12-26T03:47:22.214000+00:00",
+            },
+        }
+    )
+    err_cls, charged, summary = _parse_gflow_error(
+        47, "", quota_stderr, cost_class="free"
+    )
+    assert err_cls == ErrorClass.QUOTA
+    assert charged == "no"
+    assert "2026-12-26T03:47:22.214000+00:00" in summary
+
+    def _fake_run(cmd, **_kwargs):
+        if cmd[1:3] == ["image", "t2i"]:
+            return subprocess.CompletedProcess(cmd, 47, stdout="", stderr=quota_stderr)
+        if cmd[1:3] == ["data", "usage"]:
+            stdout = (
+                '{"event": "client.context_cookie_seed_unavailable", "level": "warning"}\n'
+                + json.dumps(
+                    {
+                        "windows": [
+                            {
+                                "profile": "lance-lee2129",
+                                "pool": "Nano Banana 3",
+                                "images": 75,
+                                "first_use": "2026-12-25T03:47:22.214000+00:00",
+                                "resets_at": "2026-12-26T03:47:22.214000+00:00",
+                            }
+                        ]
+                    }
+                )
+            )
+            return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    fake_gflow = tmp_path / "gflow"
+    fake_gflow.write_text("stub", encoding="utf-8")
+    prov = FlowProvider(gflow_exe=str(fake_gflow), work_dir=tmp_path)
+
+    usage = prov.image_usage()
+    assert len(usage["windows"]) == 1
+    assert usage["windows"][0]["images"] == 75
+
+    step = StepSpec(
+        step_id="s_quota",
+        name="hero_sheet",
+        step_type="character.profile",
+        backend="flow",
+        model_id="flow:nano3",
+        prompt="studio turnaround",
+    )
+    with pytest.raises(ProviderError) as exc:
+        prov.submit(step)
+    assert exc.value.error_class == ErrorClass.QUOTA
+    assert exc.value.charged == "no"
+    msg = str(exc.value)
+    assert "Quota guidance:" in msg
+    assert "75 used" in msg
+    assert "flow:nano2" in msg
+    assert "2026-12-26T03:47:22.214000+00:00" in msg
+    assert "allow_model_fallback=True" in msg
+
+    # Graceful fallback on data usage failure
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="err"),
+    )
+    assert prov.image_usage() == {"windows": []}

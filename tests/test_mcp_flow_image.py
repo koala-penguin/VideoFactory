@@ -296,3 +296,79 @@ def test_vf_flow_image_no_fallback_by_default(
 
     assert len(fake_flow.submitted) == 1
     assert all(len(s.calls) == 0 for s in spies.values())
+
+
+def test_vf_flow_image_allow_model_fallback_switches_flow_pool_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class _PoolQuotaFlowProvider(_FakeFlowImageProvider):
+        def __init__(self, work_dir: Path, quota_models: set[str]) -> None:
+            super().__init__(work_dir)
+            self.quota_models = quota_models
+
+        def image_usage(self) -> dict[str, Any]:
+            return {"windows": [{"pool": "Nano Banana 3", "images": 75}]}
+
+        def submit(self, step: StepSpec) -> RemoteRef:
+            self.submitted.append(step)
+            if step.model_id in self.quota_models:
+                raise ProviderError(
+                    f"{step.model_id} daily quota reached | Quota guidance: switch to flow:nano2",
+                    error_class=ErrorClass.QUOTA,
+                    charged="no",
+                )
+            out = self.work_dir / f"{step.step_id}_{step.name}.png"
+            _write_png(out)
+            return RemoteRef(backend=self.name, ref_id=step.step_id, metadata={"out_file": str(out)})
+
+    fake_flow = _PoolQuotaFlowProvider(tmp_path / "flow_work", quota_models={"flow:nano3"})
+    spies = {
+        name: _SpyFallbackProvider(name)
+        for name in ("chatgpt_web", "gemini_web", "comfyui", "notebooklm")
+    }
+
+    def _fake_factory(root: Path, state: Any, plugins: Any = None):
+        def _build(backend: str, account: str) -> Provider:
+            if backend == "flow":
+                return fake_flow
+            return spies[backend]
+
+        return _build
+
+    monkeypatch.setattr(mcp_server, "build_provider_factory", _fake_factory)
+    server = mcp_server.create_mcp_server(tmp_path)
+
+    res = _call_tool(
+        server,
+        "vf_flow_image",
+        {
+            "prompt": "ancient general portrait",
+            "model": "flow:nano3",
+            "allow_model_fallback": True,
+        },
+    )
+    payload = _extract_json_text(res)
+    assert payload["model"] == "flow:nano2"
+    assert payload["requested_model"] == "flow:nano3"
+    assert payload["fallback_from"] == "flow:nano3"
+    assert [s.model_id for s in fake_flow.submitted] == ["flow:nano3", "flow:nano2"]
+    assert all(len(s.calls) == 0 for s in spies.values())
+
+    # If 12 reference images are passed, flow:nano2 (max_refs=10) is skipped cleanly and quota error surfaces.
+    fake_flow.submitted.clear()
+    refs_12 = [str(_write_png(tmp_path / "refs12" / f"r{i}.png")) for i in range(12)]
+    _assert_tool_error(
+        server,
+        {
+            "prompt": "12-ref composition",
+            "model": "flow:nano3",
+            "reference_images": refs_12,
+            "allow_model_fallback": True,
+        },
+        "Quota guidance:",
+    )
+    assert [s.model_id for s in fake_flow.submitted] == ["flow:nano3"]
+
+    # vf_doctor surfaces flow_image_usage windows at top level.
+    doc_payload = _extract_json_text(_call_tool(server, "vf_doctor", {}))
+    assert doc_payload["flow_image_usage"] == {"windows": [{"pool": "Nano Banana 3", "images": 75}]}

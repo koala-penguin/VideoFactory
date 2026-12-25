@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .manifest import DailyBudgetConfig, ProjectManifest, StepManifest
+from .models import ModelSpec
 from .orchestrator import Orchestrator
+from .providers.base import ErrorClass, ProviderError
+from .providers.flow import sibling_flow_image_models
 from .state import StateStore
 
 FLOW_IMAGE_ASPECTS: tuple[str, ...] = ("16:9", "9:16", "1:1", "4:3", "3:4")
@@ -24,6 +27,7 @@ def run_flow_image(
     out_file: str | None = None,
     character_profile: bool = False,
     allow_fallback: bool = False,
+    allow_model_fallback: bool = False,
     account: str = "default",
     seed: int = 0,
     project: str | None = None,
@@ -99,32 +103,81 @@ def run_flow_image(
         if resolved_project:
             params["project"] = resolved_project
 
-        manifest = ProjectManifest(
-            name="mcp_flow_image",
-            account=account,
-            daily_budgets=daily_budgets,
-            steps=[
-                StepManifest(
-                    name=step_name,
-                    type=stype,
-                    backend="flow",
-                    model=spec.id,
-                    prompt=prompt,
-                    inputs=inputs,
-                    params=params,
-                    cost_class="free",
-                    allow_fallback=allow_fallback,
-                )
-            ],
-        )
-        outputs = orch.run(manifest)
+        candidate_specs: list[ModelSpec] = [spec]
+        if allow_model_fallback:
+            ref_count = len(reference_images or ())
+            for alt_id in sibling_flow_image_models(spec.id):
+                try:
+                    alt = orch.registry.resolve(alt_id)
+                except Exception:
+                    continue
+                if (
+                    alt.backend != "flow"
+                    or alt.cost_class != "free"
+                    or alt.is_retiring
+                    or stype not in alt.task_types
+                ):
+                    continue
+                if ref_count and alt.max_refs is not None and ref_count > alt.max_refs:
+                    continue
+                candidate_specs.append(alt)
+
+        chosen_spec = spec
+        fallback_errors: list[str] = []
+        outputs: dict[str, list[Path]] = {}
+        for idx, cand_spec in enumerate(candidate_specs):
+            manifest = ProjectManifest(
+                name="mcp_flow_image",
+                account=account,
+                daily_budgets=daily_budgets,
+                steps=[
+                    StepManifest(
+                        name=step_name,
+                        type=stype,
+                        backend="flow",
+                        model=cand_spec.id,
+                        prompt=prompt,
+                        inputs=inputs,
+                        params=params,
+                        cost_class="free",
+                        allow_fallback=allow_fallback,
+                    )
+                ],
+            )
+            try:
+                outputs = orch.run(manifest)
+                chosen_spec = cand_spec
+                break
+            except ProviderError as exc:
+                if (
+                    allow_model_fallback
+                    and exc.error_class == ErrorClass.QUOTA
+                    and exc.charged == "no"
+                    and idx + 1 < len(candidate_specs)
+                ):
+                    fallback_errors.append(f"{cand_spec.id}: {exc}")
+                    continue
+                if fallback_errors:
+                    tried = ", ".join([*(c.id for c in candidate_specs[: idx + 1])])
+                    raise ProviderError(
+                        f"{exc} (tried Flow pools: {tried})",
+                        error_class=exc.error_class,
+                        charged=exc.charged,
+                    ) from exc
+                raise
+
         files = outputs.get(step_name, [])
         payload: dict[str, Any] = {
             "files": [str(p) for p in files],
-            "model": spec.id,
+            "model": chosen_spec.id,
             "aspect": aspect,
             "credits_spent": 0,
         }
+        if chosen_spec.id != spec.id:
+            payload["requested_model"] = spec.id
+            payload["fallback_from"] = spec.id
+            if fallback_errors:
+                payload["fallback_reason"] = fallback_errors[0]
         if out_file and files:
             dest = Path(out_file)
             dest.parent.mkdir(parents=True, exist_ok=True)

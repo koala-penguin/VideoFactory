@@ -126,7 +126,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
 
     @server.tool()
     async def vf_doctor() -> str:
-        """Check local ComfyUI, browser binaries, isolated venvs, and circuit breakers."""
+        """Check local ComfyUI, browser binaries, isolated venvs, Flow image usage, and circuit breakers."""
 
         def _sync() -> str:
             with StateStore(root / "state.sqlite") as state:
@@ -135,10 +135,16 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                 for name, prov in orch.providers.items():
                     st = prov.preflight()
                     statuses[name] = {"ready": st.ready, "detail": st.detail, "credits": st.credits}
+                flow_prov = orch.providers.get("flow")
+                try:
+                    flow_usage = flow_prov.image_usage() if hasattr(flow_prov, "image_usage") else {"windows": []}
+                except Exception:
+                    flow_usage = {"windows": []}
                 return json.dumps(
                     {
                         "workspace": str(root),
                         "providers": statuses,
+                        "flow_image_usage": flow_usage,
                         "circuit_breakers": state.list_circuit_breakers(),
                     },
                     indent=2,
@@ -201,14 +207,22 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
 
     @server.tool()
     async def vf_status(project: str | None = None) -> str:
-        """Inspect persisted pipeline step states and daily budget usage."""
+        """Inspect persisted pipeline step states, daily budget usage, and Flow 24h image pool usage."""
 
         def _sync() -> str:
             with StateStore(root / "state.sqlite") as state:
+                try:
+                    flow_usage = FlowProvider(
+                        gflow_exe=default_gflow_exe(root),
+                        work_dir=root / "outputs" / "flow",
+                    ).image_usage()
+                except Exception:
+                    flow_usage = {"windows": []}
                 return json.dumps(
                     {
                         "steps": state.list_steps(project),
                         "budgets": state.list_budgets(),
+                        "flow_image_usage": flow_usage,
                         "circuit_breakers": state.list_circuit_breakers(),
                     },
                     indent=2,
@@ -317,14 +331,17 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
         out_file: str | None = None,
         character_profile: bool = False,
         allow_fallback: bool = False,
+        allow_model_fallback: bool = False,
         account: str = "default",
         seed: int = 0,
         project: str | None = None,
     ) -> str:
         """Generate an image via Google Flow (0 credits, separate from Gemini app quota) through Orchestrator.
 
-        Supports text-to-image and multi-reference image-to-image (up to 10 refs on
-        flow:nano3 (up to 14 refs), flow:nano2 / flow:nano-pro (up to 10 refs), up to 3 on flow:nano2-lite).
+        Supports text-to-image and multi-reference image-to-image (up to 14 refs on flow:nano3,
+        up to 10 refs on flow:nano2 / flow:nano-pro, up to 3 on flow:nano2-lite).
+        Set allow_model_fallback=True to auto-switch across Flow's separate 0-credit daily
+        image pools (e.g. flow:nano3 <-> flow:nano2) when the requested model hits its daily limit.
         """
 
         def _sync() -> str:
@@ -337,6 +354,7 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                 out_file=out_file,
                 character_profile=character_profile,
                 allow_fallback=allow_fallback,
+                allow_model_fallback=allow_model_fallback,
                 account=account,
                 seed=seed,
                 project=project,

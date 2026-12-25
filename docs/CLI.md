@@ -129,6 +129,7 @@ vf flow-image [OPTIONS]
 | `--out-file TEXT` | Optional destination path to copy the generated image. |
 | `--character-profile` | Generate a 4-panel character turnaround reference sheet. |
 | `--allow-fallback` | Allow fallback to other image backends if Flow fails. |
+| `--allow-model-fallback` | On Flow per-model daily quota, auto-switch to another active 0-credit Flow image pool (e.g. flow:nano3 <-> flow:nano2). |
 | `--seed INTEGER` | Cache variation seed (0 shares default SHA-256 cache). |
 | `--project TEXT` | Existing Flow project ID to reuse (avoids creating a new scratch project; defaults to VF_FLOW_PROJECT). |
 | `--account TEXT` | Flow account profile name. |

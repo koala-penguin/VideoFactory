@@ -33,6 +33,61 @@ def default_gflow_exe(workspace_root: Path | None = None) -> str:
 _IMAGE_EXTS: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".webp", ".jfif")
 _VIDEO_EXTS: tuple[str, ...] = (".mp4", ".webm", ".mov")
 
+FLOW_IMAGE_POOL_BY_MODEL: dict[str, str] = {
+    "flow:nano3": "Nano Banana 3",
+    "flow:nano2": "Nano Banana 2.1 & 2 Lite",
+    "flow:nano2-lite": "Nano Banana 2.1 & 2 Lite",
+    "flow:nano-pro": "Nano Banana Pro",
+}
+FLOW_ACTIVE_IMAGE_FALLBACK_MODELS: tuple[str, ...] = ("flow:nano3", "flow:nano2")
+
+
+def sibling_flow_image_models(model_id: str) -> list[str]:
+    """Return active 0-credit Flow image models that use a different daily quota pool."""
+    blocked_pool = FLOW_IMAGE_POOL_BY_MODEL.get(model_id)
+    return [
+        cand
+        for cand in FLOW_ACTIVE_IMAGE_FALLBACK_MODELS
+        if cand != model_id and FLOW_IMAGE_POOL_BY_MODEL.get(cand) != blocked_pool
+    ]
+
+
+def format_flow_image_quota_hint(model_id: str, usage: dict[str, Any] | None = None) -> str:
+    """Build actionable user guidance naming the blocked pool, reset time, and active 0-credit alternatives."""
+    windows = [w for w in ((usage or {}).get("windows") or ()) if isinstance(w, dict)]
+    by_pool = {str(w.get("pool")): w for w in windows if w.get("pool")}
+
+    blocked_pool = FLOW_IMAGE_POOL_BY_MODEL.get(model_id)
+    blocked_win = by_pool.get(blocked_pool) if blocked_pool else None
+    blocked_details: list[str] = []
+    if blocked_pool:
+        blocked_details.append(f"{blocked_pool} pool")
+    if blocked_win is not None:
+        if blocked_win.get("images") is not None:
+            blocked_details.append(f"{blocked_win['images']} used")
+        if blocked_win.get("resets_at"):
+            blocked_details.append(f"est. reset {blocked_win['resets_at']}")
+    blocked_desc = f" ({', '.join(blocked_details)})" if blocked_details else ""
+
+    alts = sibling_flow_image_models(model_id)
+    alt_parts: list[str] = []
+    for alt_id in alts:
+        alt_pool = FLOW_IMAGE_POOL_BY_MODEL.get(alt_id, alt_id)
+        alt_win = by_pool.get(alt_pool)
+        alt_used = alt_win.get("images", 0) if alt_win else 0
+        alt_parts.append(f"{alt_id} ({alt_pool}: {alt_used} used)")
+
+    if alt_parts:
+        return (
+            f"Quota guidance: {model_id}{blocked_desc} hit its daily limit. "
+            f"Separate 0-credit Flow pool(s) available: {', '.join(alt_parts)}. "
+            "Switch model or pass allow_model_fallback=True (--allow-model-fallback)."
+        )
+    return (
+        f"Quota guidance: {model_id}{blocked_desc} hit its daily limit. "
+        "Wait for the 24h reset or retry with another image backend."
+    )
+
 
 def _parse_json_objects(text: str) -> list[dict[str, Any]]:
     """Decode one or more single/multi-line JSON objects emitted on gflow stdout/stderr."""
@@ -172,6 +227,7 @@ def _parse_gflow_error(
     err_name = ""
     title = ""
     detail = ""
+    resets_at = ""
     problem_charged = ""
     if payload is not None:
         problem = payload.get("problem") if isinstance(payload.get("problem"), dict) else {}
@@ -189,6 +245,12 @@ def _parse_gflow_error(
             or payload.get("error_message")
             or ""
         )
+        resets_at = str(
+            problem.get("resets_at")
+            or err_obj.get("resets_at")
+            or payload.get("resets_at")
+            or ""
+        ).strip()
         if not detail and isinstance(payload.get("failure_reasons"), list):
             reasons = [str(r).strip() for r in payload["failure_reasons"] if str(r).strip()]
             if reasons:
@@ -216,6 +278,33 @@ def _parse_gflow_error(
         charged = "no"
 
     detail_lower = f"{title}\n{detail}".lower()
+    is_quota = (
+        err_name in ("RateLimitError", "InsufficientCreditsError", "CreditCapExceededError", "ModelQuotaReachedError")
+        or returncode in (4, 37, 40, 45, 47)
+        or any(
+            tok in detail_lower
+            for tok in (
+                "quota_reached",
+                "daily_quota",
+                "model quota",
+                "daily limit for this model",
+            )
+        )
+        or (
+            not err_name
+            and any(
+                tok in combined_lower
+                for tok in (
+                    "insufficient credits",
+                    "out of credits",
+                    "credit cap exceeded",
+                    "quota exceeded",
+                    "quota reached",
+                    "rate limit",
+                )
+            )
+        )
+    )
     is_policy = (
         err_name == "ContentPolicyError"
         or returncode in (5, 41)
@@ -230,26 +319,10 @@ def _parse_gflow_error(
             )
         )
     )
-    if is_policy:
-        err_cls = ErrorClass.POLICY
-    elif (
-        err_name in ("RateLimitError", "InsufficientCreditsError", "CreditCapExceededError")
-        or returncode in (4, 37, 40, 45)
-        or (
-            not err_name
-            and any(
-                tok in combined_lower
-                for tok in (
-                    "insufficient credits",
-                    "out of credits",
-                    "credit cap exceeded",
-                    "quota exceeded",
-                    "rate limit",
-                )
-            )
-        )
-    ):
+    if is_quota:
         err_cls = ErrorClass.QUOTA
+    elif is_policy:
+        err_cls = ErrorClass.POLICY
     elif charged == "no" or returncode == 2:
         err_cls = ErrorClass.PRE_SUBMIT
     else:
@@ -261,6 +334,8 @@ def _parse_gflow_error(
         summary = f"gflow exited {returncode} ({label}): {msg}"[:1000]
     else:
         summary = f"gflow exited {returncode}: {raw_text[:500]}"
+    if is_quota and resets_at and resets_at not in summary:
+        summary = f"{summary} (estimated reset: {resets_at})"[:1000]
     return err_cls, charged, summary
 
 
@@ -503,6 +578,28 @@ class FlowProvider:
             detail=detail,
         )
 
+    def image_usage(self, account: str = "default") -> dict[str, Any]:
+        """Read 24-hour Flow image usage windows from gflow's local catalog (best-effort)."""
+        if not self._exe_exists():
+            return {"windows": []}
+        args = ["data", "usage", "-o", "json"]
+        if account and account != "default":
+            args.extend(["--profile", account])
+        try:
+            res = self._run(
+                args,
+                timeout=15,
+                error_class_on_timeout=ErrorClass.PRE_SUBMIT,
+            )
+        except Exception:
+            return {"windows": []}
+        if res.returncode != 0 or not (res.stdout or "").strip():
+            return {"windows": []}
+        for obj in reversed(_parse_json_objects(res.stdout)):
+            if not _is_warning_log_obj(obj) and isinstance(obj.get("windows"), list):
+                return obj
+        return {"windows": []}
+
     def _latest_project_id(self, profile_args: list[str] | None = None) -> str | None:
         """Return the most recent existing Flow project ID (used as fallback if new-project UI drifts)."""
         try:
@@ -651,6 +748,18 @@ class FlowProvider:
                 proc.stderr,
                 cost_class=step.cost_class,
             )
+            if err_cls == ErrorClass.QUOTA and step.step_type in (
+                "image.generate",
+                "image.edit",
+                "character.profile",
+            ):
+                try:
+                    usage = self.image_usage(step.account)
+                except Exception:
+                    usage = None
+                hint = format_flow_image_quota_hint(spec.id, usage)
+                if hint not in summary:
+                    summary = f"{summary} | {hint}"
             raise ProviderError(
                 summary,
                 error_class=err_cls,

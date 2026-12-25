@@ -79,6 +79,11 @@ def doctor(ctx: click.Context, as_json: bool) -> None:
             for name, prov in orch.providers.items():
                 st = prov.preflight()
                 providers[name] = {"ready": st.ready, "detail": st.detail, "credits": st.credits}
+            flow_prov = orch.providers.get("flow")
+            try:
+                flow_usage = flow_prov.image_usage() if hasattr(flow_prov, "image_usage") else None
+            except Exception:
+                flow_usage = None
             breakers = state.list_circuit_breakers()
         report = {
             "version": __version__,
@@ -88,6 +93,8 @@ def doctor(ctx: click.Context, as_json: bool) -> None:
             "providers": providers,
             "circuit_breakers": breakers,
         }
+        if flow_usage is not None:
+            report["flow_image_usage"] = flow_usage
         click.echo(json.dumps(report, indent=2, ensure_ascii=False, default=str))
         return
     out = Console()
@@ -105,6 +112,15 @@ def doctor(ctx: click.Context, as_json: bool) -> None:
             st = prov.preflight()
             table.add_row(name, "[green]yes[/green]" if st.ready else "[yellow]no[/yellow]", st.detail)
         out.print(table)
+
+        flow_prov = orch.providers.get("flow")
+        try:
+            flow_usage = flow_prov.image_usage() if hasattr(flow_prov, "image_usage") else {"windows": []}
+        except Exception:
+            flow_usage = {"windows": []}
+        for w in flow_usage.get("windows") or []:
+            reset_str = f" (est. reset {w['resets_at']})" if w.get("resets_at") else ""
+            out.print(f"[bold]Flow 24h image usage:[/bold] {w.get('pool')} = {w.get('images')}{reset_str}")
 
         breakers = state.list_circuit_breakers()
         if breakers:
@@ -425,6 +441,7 @@ def studio(ctx: click.Context, host: str, port: int) -> None:
 @click.option("--out-file", default=None, type=str, help="Optional destination path to copy the generated image.")
 @click.option("--character-profile", is_flag=True, default=False, help="Generate a 4-panel character turnaround reference sheet.")
 @click.option("--allow-fallback", is_flag=True, default=False, help="Allow fallback to other image backends if Flow fails.")
+@click.option("--allow-model-fallback", is_flag=True, default=False, help="On Flow per-model daily quota, auto-switch to another active 0-credit Flow image pool (e.g. flow:nano3 <-> flow:nano2).")
 @click.option("--seed", default=0, type=int, help="Cache variation seed (0 shares default SHA-256 cache).")
 @click.option("--project", default=None, type=str, help="Existing Flow project ID to reuse (avoids creating a new scratch project; defaults to VF_FLOW_PROJECT).")
 @click.option("--account", default="default", type=str, help="Flow account profile name.")
@@ -439,6 +456,7 @@ def flow_image(
     out_file: str | None,
     character_profile: bool,
     allow_fallback: bool,
+    allow_model_fallback: bool,
     seed: int,
     project: str | None,
     account: str,
@@ -459,6 +477,7 @@ def flow_image(
         out_file=out_file,
         character_profile=character_profile,
         allow_fallback=allow_fallback,
+        allow_model_fallback=allow_model_fallback,
         account=account,
         seed=seed,
         project=project,
@@ -467,7 +486,8 @@ def flow_image(
         click.echo(_json.dumps(payload, indent=2))
     else:
         target = payload.get("out_file") or (payload["files"][0] if payload["files"] else "")
-        click.echo(f"Flow image ({payload['model']}, {payload['aspect']}, 0 credits): {target}")
+        fb = f" (fallback from {payload['fallback_from']})" if payload.get("fallback_from") else ""
+        click.echo(f"Flow image ({payload['model']}{fb}, {payload['aspect']}, 0 credits): {target}")
 
 
 @main.command()
