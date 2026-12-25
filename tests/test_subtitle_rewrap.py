@@ -106,3 +106,89 @@ def test_convert_rewrap_writes_fixed_file_and_reports(tmp_path: Path) -> None:
         ["subtitle", "convert", str(wide_src), "--rewrap", "--max-width", "20", "--max-lines", "1", "--lint", "--out", str(tight_out)],
     )
     assert fail.exit_code != 0 and not tight_out.exists()
+
+
+def _subtitle_step(tmp_path: Path, params: dict[str, object]):  # type: ignore[no-untyped-def]
+    from videofactory.providers.base import StepSpec
+
+    srt = tmp_path / "in.srt"
+    srt.write_text(to_srt([Cue(0, 4, LONG), Cue(5, 7, "Fine as is")]), encoding="utf-8")
+    return StepSpec(
+        step_id="abc", name="subs", step_type="video.subtitle", backend="local", model_id="local:ffmpeg-subtitle",
+        inputs={"video": "v.mp4", "subtitles": str(srt), "subtitles_top": str(srt)}, params=params,
+    )
+
+
+@pytest.mark.parametrize(
+    ("rewrap", "reason"),
+    [
+        ("yes", "params.rewrap must be true or a mapping"),
+        ({"max_cols": 30}, "params.rewrap must be true or a mapping"),
+        ({"max_width": "30"}, "params.rewrap must be true or a mapping"),
+        ({"max_width": True}, "params.rewrap must be true or a mapping"),
+        ({"max_width": 1}, "bad params.rewrap"),
+    ],
+)
+def test_subtitle_step_rejects_bad_rewrap(tmp_path: Path, rewrap: object, reason: str) -> None:
+    from videofactory.orchestrator import Orchestrator
+    from videofactory.providers.base import ErrorClass, ProviderError
+
+    with pytest.raises(ProviderError, match=reason) as info:
+        Orchestrator._run_subtitle_step(_subtitle_step(tmp_path, {"rewrap": rewrap}), tmp_path)
+    assert info.value.error_class == ErrorClass.PRE_SUBMIT
+    assert info.value.charged == "no"
+
+
+def test_subtitle_step_rewraps_both_languages_before_lint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import videofactory.subtitle_burn as burn_mod
+    from videofactory.orchestrator import Orchestrator
+    from videofactory.providers.base import ProviderError
+
+    params: dict[str, object] = {"lint": {"max_width": 40}}
+    step = _subtitle_step(tmp_path, params)
+    with pytest.raises(ProviderError, match="fail the lint check: bottom: .*wide"):
+        Orchestrator._run_subtitle_step(step, tmp_path)
+
+    burned: list[str] = []
+
+    def fake_burn(video, subs, out, **kwargs):  # type: ignore[no-untyped-def]
+        burned.append(Path(subs).read_text(encoding="utf-8-sig"))
+        Path(out).write_bytes(b"mp4")
+        return Path(out)
+
+    monkeypatch.setattr(burn_mod, "burn_subtitles", fake_burn)  # the step imports it at call time
+    params["rewrap"] = {"max_width": 40}
+    _, sidecar = Orchestrator._run_subtitle_step(step, tmp_path)
+    assert burned
+    texts = [cue.text for cue in parse_srt(sidecar.read_text(encoding="utf-8"))]
+    long_ones = [text for text in texts if LONG.split()[0] in text]
+    assert len(long_ones) == 2  # bottom and top language
+    assert all(text_width(line) <= 40 for text in long_ones for line in text.splitlines())
+
+
+def test_subtitle_step_single_language_rewrap_true(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import videofactory.subtitle_burn as burn_mod
+    from videofactory.orchestrator import Orchestrator
+    from videofactory.providers.base import StepSpec
+    from videofactory.subtitles import parse_ass
+
+    srt = tmp_path / "single.srt"
+    srt.write_text(to_srt([Cue(0, 4, LONG), Cue(5, 7, "Fine as is")]), encoding="utf-8")
+    step = StepSpec(
+        step_id="single", name="subs", step_type="video.subtitle", backend="local", model_id="local:ffmpeg-subtitle",
+        inputs={"video": "v.mp4", "subtitles": str(srt)}, params={"rewrap": True, "lint": True},
+    )
+    burned_ass: list[str] = []
+
+    def fake_burn(video, subs, out, **kwargs):  # type: ignore[no-untyped-def]
+        burned_ass.append(Path(subs).read_text(encoding="utf-8-sig"))
+        Path(out).write_bytes(b"mp4")
+        return Path(out)
+
+    monkeypatch.setattr(burn_mod, "burn_subtitles", fake_burn)
+    _, sidecar = Orchestrator._run_subtitle_step(step, tmp_path)
+    assert len(burned_ass) == 1
+    for parsed in (parse_srt(sidecar.read_text(encoding="utf-8")), parse_ass(burned_ass[0])):
+        first = parsed[0].text
+        assert "\n" in first
+        assert all(text_width(line) <= 42 for line in first.splitlines())

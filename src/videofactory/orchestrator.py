@@ -895,7 +895,9 @@ class Orchestrator:
         (one line per subtitle, ``#`` comments, ``@at`` and ``@title`` directives), never both. An
         optional second language (``inputs.subtitles_top`` or ``params.script_top``) is shown
         top-centre. ``params.mode: soft`` adds selectable MKV tracks (``params.lang``/``lang_top``)
-        instead of burning. ``params.fix`` (``true`` or ``gap``/``min_duration``/``max_cps``/``min_gap``) runs
+        instead of burning. ``params.rewrap`` (``true`` or ``max_width``/``max_lines``) re-breaks lines
+        that are too wide with :func:`~videofactory.subtitles.rewrap_cues`, and ``params.fix`` (``true``
+        or ``gap``/``min_duration``/``max_cps``/``min_gap``) runs
         :func:`~videofactory.subtitles.fix_cues` on each language first. ``params.lint`` (``true``
         or a mapping of ``vf subtitle check`` limits) stops the step before FFmpeg when the cues
         overlap or break a limit.
@@ -910,6 +912,7 @@ class Orchestrator:
             parse_script,
             parse_sheet,
             read_subtitles,
+            rewrap_cues,
             write_subtitles,
         )
 
@@ -983,6 +986,20 @@ class Orchestrator:
         top = _load("subtitles_top", "script_top", "second-language subtitles", required=False)
         if top is not None and not top:
             raise _bad("no subtitle lines in the second language")
+        rewrap = p.get("rewrap", False)
+        if rewrap is not False and rewrap is not None:
+            if rewrap is True:
+                rewrap = {}
+            if not isinstance(rewrap, dict) or set(rewrap) - {"max_width", "max_lines"} or any(
+                isinstance(v, bool) or not isinstance(v, int) for v in rewrap.values()
+            ):
+                raise _bad("params.rewrap must be true or a mapping of max_width and max_lines (whole numbers)")
+            try:
+                primary = rewrap_cues(primary, **rewrap)
+                top = None if top is None else rewrap_cues(top, **rewrap)
+            except SubtitleError as exc:
+                raise _bad(f"bad params.rewrap: {exc}") from exc
+            cues = primary
         fix = p.get("fix", False)
         if fix is not False and fix is not None:
             if fix is True:
