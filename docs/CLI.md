@@ -85,6 +85,29 @@ vf comfy models [OPTIONS]
 | `--folder TEXT` | Specific model folder (e.g., diffusion_models, loras). |
 | `--help` | Show this message and exit. |
 
+## `vf comfy-image`
+
+Generate a 0-credit local image or character sheet via ComfyUI (Qwen-Image 2.1 Turbo).
+
+```text
+vf comfy-image [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--prompt TEXT` | Image generation prompt.  [required] |
+| `--model TEXT` | ComfyUI image model (default: comfyui:qwen-image-2.1). |
+| `--aspect TEXT` | Aspect ratio (16:9, 9:16, 1:1, 4:3, 3:4). |
+| `--ref TEXT` | Reference image path (repeatable, max 16). |
+| `--out-file TEXT` | Optional destination path to copy the generated image. |
+| `--character-profile` | Generate a 4-panel character turnaround reference sheet. |
+| `--allow-fallback` | Allow fallback to other backends if ComfyUI fails. |
+| `--width INTEGER` | Optional output width override in pixels. |
+| `--height INTEGER` | Optional output height override in pixels. |
+| `--seed INTEGER` | Noise/cache seed (0 uses built-in default 424242). |
+| `--json` | Emit machine-readable JSON to stdout. |
+| `--help` | Show this message and exit. |
+
 ## `vf demo`
 
 Render the no-login offline demo MP4 (FFmpeg + Pillow only); works from any install.

@@ -338,7 +338,7 @@ def test_orchestrator_fallback_to_and_from_muse_web(tmp_path: Path) -> None:
     out2 = orch2.run(m2)
     assert out2["sheet2"][0].is_file()
     assert len(muse_cd.submitted) == 1
-    assert comfy.calls == ["comfyui:flux2-klein-9b"]
+    assert comfy.calls == ["comfyui:qwen-image-2.1"]
     db.close()
 
 

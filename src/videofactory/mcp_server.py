@@ -13,6 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from . import __version__
 from .browser_guard import profile_dir
+from .comfy_image import run_comfy_image
 from .flow_image import run_flow_image
 from .manifest import DailyBudgetConfig, ProjectManifest, StepManifest, load_manifest
 from .muse_image import run_muse_image
@@ -401,6 +402,44 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                 character_profile=character_profile,
                 allow_fallback=allow_fallback,
                 account=account,
+                seed=seed,
+                orchestrator_builder=build_orchestrator,
+            )
+            return json.dumps(payload, indent=2)
+
+        return await _run_tool(_sync)
+
+    @server.tool()
+    async def vf_comfy_image(
+        prompt: str,
+        model: str = "comfyui:qwen-image-2.1",
+        aspect: str = "16:9",
+        reference_images: list[str] | None = None,
+        out_file: str | None = None,
+        character_profile: bool = False,
+        allow_fallback: bool = False,
+        width: int | None = None,
+        height: int | None = None,
+        seed: int = 0,
+    ) -> str:
+        """Generate a 0-credit local ComfyUI image or 4-panel character sheet (Qwen-Image 2.1 Turbo).
+
+        Uses local GPU heavily (2752x1536 default on 16:9, up to 16 refs); avoid running concurrently
+        with Blender baking or other GPU workloads.
+        """
+
+        def _sync() -> str:
+            payload = run_comfy_image(
+                root,
+                prompt=prompt,
+                model=model,
+                aspect=aspect,
+                reference_images=reference_images,
+                out_file=out_file,
+                character_profile=character_profile,
+                allow_fallback=allow_fallback,
+                width=width,
+                height=height,
                 seed=seed,
                 orchestrator_builder=build_orchestrator,
             )

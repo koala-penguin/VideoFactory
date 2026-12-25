@@ -547,6 +547,59 @@ def muse_image(
         click.echo(f"Muse image ({payload['model']}, {payload['aspect']}, 0 credits): {target}")
 
 
+@main.command("comfy-image")
+@click.option("--prompt", required=True, type=str, help="Image generation prompt.")
+@click.option("--model", default="comfyui:qwen-image-2.1", type=str, help="ComfyUI image model (default: comfyui:qwen-image-2.1).")
+@click.option("--aspect", default="16:9", type=str, help="Aspect ratio (16:9, 9:16, 1:1, 4:3, 3:4).")
+@click.option("--ref", "refs", multiple=True, type=str, help="Reference image path (repeatable, max 16).")
+@click.option("--out-file", default=None, type=str, help="Optional destination path to copy the generated image.")
+@click.option("--character-profile", is_flag=True, default=False, help="Generate a 4-panel character turnaround reference sheet.")
+@click.option("--allow-fallback", is_flag=True, default=False, help="Allow fallback to other backends if ComfyUI fails.")
+@click.option("--width", default=None, type=int, help="Optional output width override in pixels.")
+@click.option("--height", default=None, type=int, help="Optional output height override in pixels.")
+@click.option("--seed", default=0, type=int, help="Noise/cache seed (0 uses built-in default 424242).")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Emit machine-readable JSON to stdout.")
+@click.pass_context
+def comfy_image(
+    ctx: click.Context,
+    prompt: str,
+    model: str,
+    aspect: str,
+    refs: tuple[str, ...],
+    out_file: str | None,
+    character_profile: bool,
+    allow_fallback: bool,
+    width: int | None,
+    height: int | None,
+    seed: int,
+    as_json: bool,
+) -> None:
+    """Generate a 0-credit local image or character sheet via ComfyUI (Qwen-Image 2.1 Turbo)."""
+    import json as _json
+
+    from .comfy_image import run_comfy_image
+
+    root: Path = ctx.obj["workspace"]
+    payload = run_comfy_image(
+        root,
+        prompt=prompt,
+        model=model,
+        aspect=aspect,
+        reference_images=list(refs) if refs else None,
+        out_file=out_file,
+        character_profile=character_profile,
+        allow_fallback=allow_fallback,
+        width=width,
+        height=height,
+        seed=seed,
+    )
+    if as_json:
+        click.echo(_json.dumps(payload, indent=2))
+    else:
+        target = payload.get("out_file") or (payload["files"][0] if payload["files"] else "")
+        click.echo(f"ComfyUI image ({payload['model']}, {payload['aspect']}, 0 credits): {target}")
+
+
 @main.command()
 @click.pass_context
 def mcp(ctx: click.Context) -> None:

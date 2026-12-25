@@ -43,7 +43,7 @@ def test_cloud_first_default_and_complexity_chains() -> None:
         "chatgpt_web:image",
         "gemini_web:image",
         "muse_web:image",
-        "comfyui:flux2-klein-9b",
+        "comfyui:qwen-image-2.1",
     ]
 
     # High complexity & text prefer flow:nano-pro first, then chatgpt_web:image
@@ -148,7 +148,7 @@ def test_character_profile_routing_prompt_and_validation() -> None:
         "chatgpt_web:image",
         "gemini_web:image",
         "muse_web:image",
-        "comfyui:flux2-klein-9b",
+        "comfyui:qwen-image-2.1",
     ]
 
     # Short prompt wraps into fictional 4-panel studio turnaround layout

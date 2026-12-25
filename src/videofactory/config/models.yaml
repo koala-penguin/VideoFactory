@@ -21,7 +21,8 @@ models:
     task_types: ["image.generate", "image.edit", "image.mask", "character.profile"]
     cost_tier: TIER_0_LOCAL_FREE
     cost_class: free
-    notes: "Local Qwen-Image-2.1 / Rapid AIO edit / masking"
+    max_refs: 16
+    notes: "Local Qwen-Image 2.1 Turbo int8 built-in workflow (0 credits, 2752x1536, up to 16 refs)"
 
   comfyui:hidream-o1:
     backend: comfyui
@@ -283,9 +284,9 @@ models:
 
 cloud_first_routing:
   character.profile:
-    default: ["flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image", "muse_web:image", "comfyui:flux2-klein-9b"]
+    default: ["flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image", "muse_web:image", "comfyui:qwen-image-2.1", "comfyui:flux2-klein-9b"]
   image.generate:
-    default: ["flow:nano2", "chatgpt_web:image", "gemini_web:image", "muse_web:image", "comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1"]
+    default: ["flow:nano2", "chatgpt_web:image", "gemini_web:image", "muse_web:image", "comfyui:qwen-image-2.1", "comfyui:flux2-klein-9b"]
     high: ["flow:nano-pro", "chatgpt_web:image", "flow:nano2", "gemini_web:image", "muse_web:image", "comfyui:hidream-o1", "comfyui:flux2-klein-9b"]
     text: ["flow:nano-pro", "chatgpt_web:image", "gemini_web:image", "flow:nano2", "muse_web:image", "comfyui:qwen-image-2.1"]
     fast: ["flow:nano2-lite", "flow:nano2", "gemini_web:image", "comfyui:flux2-klein-9b"]
@@ -330,9 +331,9 @@ cloud_first_routing:
 
 local_first_routing:
   character.profile:
-    default: ["comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1", "flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image", "muse_web:image"]
+    default: ["comfyui:qwen-image-2.1", "comfyui:flux2-klein-9b", "flow:nano-pro", "flow:nano2", "chatgpt_web:image", "gemini_web:image", "muse_web:image"]
   image.generate:
-    default: ["comfyui:flux2-klein-9b", "comfyui:qwen-image-2.1", "flow:nano2", "gemini_web:image", "chatgpt_web:image", "muse_web:image"]
+    default: ["comfyui:qwen-image-2.1", "comfyui:flux2-klein-9b", "flow:nano2", "gemini_web:image", "chatgpt_web:image", "muse_web:image"]
   image.edit:
     default: ["comfyui:qwen-image-2.1", "flow:nano2", "muse_web:image"]
   video.generate:
