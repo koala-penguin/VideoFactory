@@ -13,7 +13,7 @@ WORDS = [
     "오늘은", "비가", "오니까", "우산을", "가져가세요.", "今日は", "雨が", "降って", "います。", "「本当？」", "你好", "世界！",
 ]
 CJK = list("今日は雨が降っていますので傘を持って行きます本当世界你好我们走吧") + list("、。！？」）…ー") + ["「", "<i>", "</i>"]
-NO_LINE_START = set("、。，．！？：；）」』】〉》ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ,.!?:;)]}…")
+NO_LINE_START = set("、。，．！？：；）」』】〉》ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ,.!?:;)]}…‥・］｝")
 
 
 def _mixed(r: random.Random) -> str:
@@ -65,3 +65,13 @@ def test_joined_lines_get_no_space_at_an_ellipsis_or_a_tag_only_line() -> None:
     assert cue.text == "雨が…行きます本当"
     (cue,) = rewrap_cues([Cue(0, 3, "<i>雨が降っています\n</i>")], max_width=30, max_lines=1)
     assert cue.text == "<i>雨が降っています</i>"
+
+
+def test_opening_tag_lines_and_trailing_open_tags_never_orphan() -> None:
+    (cue,) = rewrap_cues([Cue(0, 4, "Hello there\n<i>\nworld again</i>")], max_width=12, max_lines=2)
+    assert cue.text == "Hello there\n<i>world again</i>"
+    (cue,) = rewrap_cues([Cue(0, 3, "<i>\n雨が\n降る</i>")], max_width=30, max_lines=1)
+    assert cue.text == "<i>雨が降る</i>"
+    (cue,) = rewrap_cues([Cue(0, 3, "亚历山大\n·大帝")], max_width=30, max_lines=1)
+    assert cue.text == "亚历山大·大帝"
+    assert wrap_text("今日は雨…<b>傘を持つ</b>", 10) == ["今日は雨…", "<b>傘を持つ</b>"]

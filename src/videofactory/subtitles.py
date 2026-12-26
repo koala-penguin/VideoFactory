@@ -173,7 +173,8 @@ def text_width(text: str) -> int:
     return width
 
 
-_NO_LINE_START = set("、。，．！？：；）」』】〉》ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ,.!?:;)]}…")
+_NO_LINE_START = set("、。，．！？：；）」』】〉》ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ,.!?:;)]}…‥・］｝")
+_TRAILING_OPEN_TAG = re.compile(r"(?:<(?!/)[^<>]+>|\{\\[^{}]*\})+$")
 
 
 def _tokenize(text: str) -> list[tuple[str, bool]]:
@@ -218,8 +219,14 @@ def _tokenize(text: str) -> list[tuple[str, bool]]:
             and all(ch in _NO_LINE_START for ch in visible_text(tok))
         ):
             prev, prev_sp = merged[-1]
-            merged[-1] = (prev + pending_prefix + tok, prev_sp)
-            pending_prefix = ""
+            trailing = _TRAILING_OPEN_TAG.search(tok)
+            if trailing:
+                attach, trailing_open = tok[: trailing.start()], trailing.group(0)
+                merged[-1] = (prev + pending_prefix + attach, prev_sp)
+                pending_prefix = trailing_open
+            else:
+                merged[-1] = (prev + pending_prefix + tok, prev_sp)
+                pending_prefix = ""
             pending_sp = False
         else:
             if pending_prefix:
@@ -295,8 +302,9 @@ def wrap_text(
 _DIALOGUE_LINE = re.compile(r"^-(?!-|\d)")
 
 
-# Narrow punctuation that Japanese and Chinese text uses without spaces (ellipsis, middle dot).
-_CJK_NARROW_PUNCT = set("…‥・")
+# Narrow punctuation that Japanese and Chinese text uses without spaces (ellipses, narrow middle dots).
+_CJK_NARROW_PUNCT = set("…‥·･")
+_CLOSING_TAGS = re.compile(r"(?:</[^<>]+>)+")
 
 
 def _cjk_side(ch: str) -> bool:
@@ -305,16 +313,23 @@ def _cjk_side(ch: str) -> bool:
 
 def _rewrap_join(lines: Sequence[str]) -> str:
     """Join a cue's lines into one paragraph: no space between two CJK (non-Hangul) characters,
-    or between one and an ellipsis or middle dot (``雨が\n…`` -> ``雨が…``)."""
+    or between one and an ellipsis or narrow middle dot (``雨が\n…`` -> ``雨が…``). Tag-only lines
+    attach closing tags to the left and hold opening tags for the next visible line."""
     out = ""
+    pending = ""
     for line in lines:
-        if not out:
-            out = line
+        right = visible_text(line).lstrip()[:1]
+        if not right:
+            m = _CLOSING_TAGS.match(line) if out and not pending else None
+            cut = m.end() if m else 0
+            out += line[:cut]
+            pending += line[cut:].strip()
             continue
-        left, right = visible_text(out).rstrip()[-1:], visible_text(line).lstrip()[:1]
-        cjk = bool(left and right) and _cjk_side(left) and _cjk_side(right) and (_is_wide(left) or _is_wide(right))
-        out += ("" if cjk or not right else " ") + line  # a line of only tags (``</i>``) needs no space
-    return out
+        left = visible_text(out).rstrip()[-1:]
+        cjk = bool(left) and _cjk_side(left) and _cjk_side(right) and (_is_wide(left) or _is_wide(right))
+        out += ("" if cjk or not left else " ") + pending + line
+        pending = ""
+    return out + pending
 
 
 def _fits(text: str, max_width: int, max_lines: int) -> bool:
