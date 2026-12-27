@@ -40,7 +40,7 @@ def unknown_params(step_type: str, params: dict[str, object]) -> list[str]:
     for key in params:
         if key in known or key in COMMON_PARAMS:
             continue
-        close = difflib.get_close_matches(str(key), sorted(known), n=1, cutoff=0.6)
+        close = difflib.get_close_matches(str(key), sorted(known | COMMON_PARAMS), n=1, cutoff=0.6)
         hint = f" (did you mean {close[0]!r}?)" if close else f" (known: {', '.join(sorted(known))})"
         out.append(f"unknown param {key!r} for {step_type}{hint}")
     return out

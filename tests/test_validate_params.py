@@ -41,6 +41,9 @@ def test_validate_names_unknown_local_params_with_a_suggestion(tmp_path: Path) -
 def test_unknown_params_without_a_close_match_lists_the_known_ones() -> None:
     (msg,) = unknown_params("image.synthetic", {"zzz": 1})
     assert msg.startswith("unknown param 'zzz' for image.synthetic (known: color_a, color_b, direction")
+    assert unknown_params("video.synthetic", {"poll_timout_s": 10}) == [
+        "unknown param 'poll_timout_s' for video.synthetic (did you mean 'poll_timeout_s'?)"
+    ]
     assert unknown_params("video.generate", {"zzz": 1}) == []
 
 
@@ -83,6 +86,27 @@ def test_every_param_the_subtitle_step_reads_is_known(tmp_path: Path, monkeypatc
               "mode": mode, "lang": "en", "lang_top": "de"}
     step = _step("video.subtitle", params, {"video": str(tmp_path / "v.mp4")})
     Orchestrator._run_subtitle_step(step, tmp_path)
+    assert step.params.read <= LOCAL_STEP_PARAMS["video.subtitle"], step.params.read - LOCAL_STEP_PARAMS["video.subtitle"]
+
+
+def test_every_param_the_subtitle_sheet_path_reads_is_known(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import videofactory.subtitle_burn as burn_mod
+
+    def fake(video, subs, out, **kwargs):  # type: ignore[no-untyped-def]
+        Path(out).write_bytes(b"x")
+        return Path(out)
+
+    monkeypatch.setattr(burn_mod, "burn_subtitles", fake)
+    sheet = tmp_path / "lines.csv"
+    sheet.write_text("start,hold,kind,text,translation\n0,2,line,Hello there.,Hallo.\n", encoding="utf-8")
+    params = {"sheet_column": "text", "sheet_column_top": "translation"}
+    step = _step(
+        "video.subtitle",
+        params,
+        {"video": str(tmp_path / "v.mp4"), "subtitles": str(sheet), "subtitles_top": str(sheet)},
+    )
+    Orchestrator._run_subtitle_step(step, tmp_path)
+    assert {"sheet_column", "sheet_column_top"} <= step.params.read
     assert step.params.read <= LOCAL_STEP_PARAMS["video.subtitle"], step.params.read - LOCAL_STEP_PARAMS["video.subtitle"]
 
 
