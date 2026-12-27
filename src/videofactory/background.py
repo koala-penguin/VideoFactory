@@ -189,22 +189,26 @@ def _spawn_with_wmi(cmd: list[str]) -> bool:
         return False
     pythoncom.CoInitialize()
     try:
-        wmi = win32com.client.GetObject(r"winmgmts:{impersonationLevel=impersonate}!\\.\root\cimv2")
-        startup = wmi.Get("Win32_ProcessStartup").SpawnInstance_()
-        startup.Properties_("ShowWindow").Value = 0  # SW_HIDE
-        # WMI would otherwise use the user's default environment, without VF_* and the telemetry opt-outs.
-        startup.Properties_("EnvironmentVariables").Value = [f"{k}={v}" for k, v in os.environ.items()]
-        process = wmi.Get("Win32_Process")
-        params = process.Methods_("Create").InParameters.SpawnInstance_()
-        params.Properties_("CommandLine").Value = subprocess.list2cmdline(cmd)
-        params.Properties_("CurrentDirectory").Value = os.getcwd()
-        params.Properties_("ProcessStartupInformation").Value = startup
-        result = process.ExecMethod_("Create", params)
-        return result.Properties_("ReturnValue").Value == 0
+        return _wmi_create_process(win32com.client.GetObject, subprocess.list2cmdline(cmd))
     except pythoncom.com_error:
         return False
     finally:
         pythoncom.CoUninitialize()
+
+
+def _wmi_create_process(get_object: Any, command_line: str) -> bool:
+    """A function of its own, so its COM objects are released before CoUninitialize; later is a crash."""
+    wmi = get_object(r"winmgmts:{impersonationLevel=impersonate}!\\.\root\cimv2")
+    startup = wmi.Get("Win32_ProcessStartup").SpawnInstance_()
+    startup.Properties_("ShowWindow").Value = 0  # SW_HIDE
+    # WMI would otherwise use the user's default environment, without VF_* and the telemetry opt-outs.
+    startup.Properties_("EnvironmentVariables").Value = [f"{k}={v}" for k, v in os.environ.items()]
+    process = wmi.Get("Win32_Process")
+    params = process.Methods_("Create").InParameters.SpawnInstance_()
+    params.Properties_("CommandLine").Value = command_line
+    params.Properties_("CurrentDirectory").Value = os.getcwd()
+    params.Properties_("ProcessStartupInformation").Value = startup
+    return process.ExecMethod_("Create", params).Properties_("ReturnValue").Value == 0
 
 
 # --- The run process ---
