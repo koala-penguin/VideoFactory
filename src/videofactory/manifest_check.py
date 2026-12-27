@@ -15,6 +15,7 @@ from .manifest import (
     validate_character_profile_rule,
 )
 from .models import ModelRegistry, ModelValidationError
+from .subtitle_params import subtitle_param_problems
 
 # Params that VideoFactory's built-in local steps read (see Orchestrator._run_local_step and
 # _run_subtitle_step); any other key is most likely a typo that would be ignored at run time.
@@ -72,6 +73,8 @@ def check_manifest(path: Path, registry: ModelRegistry) -> tuple[ProjectManifest
     for step in manifest.steps:
         if step.backend in ("auto", "local") and (step.model is None or step.model.startswith("local:")):
             problems += [f"step '{step.name}': {msg}" for msg in unknown_params(step.type, step.params)]
+            if step.type == "video.subtitle":
+                problems += [f"step '{step.name}': {msg}" for msg in subtitle_param_problems(step.params, step.inputs)]
         try:
             resolve_step_chain(step, registry, routing_mode=manifest.effective_routing_mode)
         except ModelValidationError as exc:
