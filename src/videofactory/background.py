@@ -213,6 +213,9 @@ def _redirect_output(log: Path) -> None:
     with open(log, "ab") as fh:
         os.dup2(fh.fileno(), 1)
         os.dup2(fh.fileno(), 2)
+    # New stream objects too: on Windows the old ones still write to the console, whose handle is gone.
+    sys.stdout = open(1, "w", encoding="utf-8", errors="backslashreplace", buffering=1, closefd=False)
+    sys.stderr = open(2, "w", encoding="utf-8", errors="backslashreplace", buffering=1, closefd=False)
 
 
 def run_in_this_process(root: Path, run_id: str) -> None:
