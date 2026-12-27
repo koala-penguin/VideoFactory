@@ -30,7 +30,7 @@ description: >-
    - Run `vf plan <project.yaml>`.
 4. **Execute & Verify**:
    - **Inspect 0-credit images first**: run profile sheets and keyframes before metered video steps and visually verify text-free layout, identity consistency, and eyelines before spending video credits.
-   - Run `vf run <project.yaml>`.
+   - Run `vf run <project.yaml>`. Over MCP, use `vf_run_start` and follow it with `vf_run_status`; if it refuses because steps can spend credits, ask the user before passing `allow_credits=True`.
    - **Mandatory Clip & Subtitle QA**: for every newly generated video clip, run `ffprobe`, `ffmpeg -af volumedetect -f null -`, and visually inspect a **12-frame contact sheet** (`0.3s` to `duration - 0.2s` with timestamps) for eyeline, anatomy/morphing, and continuity. After burning subtitles, visually inspect representative subtitled frames.
    - **Preserve Versioned Archives**: when extending a film, write/copy to a new versioned file (e.g., `*_40cuts.mp4`) and leave all earlier `*_Ncuts.mp4` archives untouched.
    - Inspect `vf status --project <name>` and check remaining Flow credits via `gflow credits list`.

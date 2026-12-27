@@ -124,7 +124,7 @@ Copy-Item .env.example .env
 | **Gemini Web / ChatGPT Web** | Built-in Playwright CDP (no extra package) | `vf login gemini` / `vf login chatgpt` |
 | **ComfyUI** | Start local ComfyUI on `:8188` | Auto-detected by `vf doctor` |
 
-MCP client snippet (`Claude Code`, `OpenAI Codex`, `Cursor`, `Antigravity` — see [docs/MULTI_AGENT_AND_COMFYUI.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/MULTI_AGENT_AND_COMFYUI.md) for full setup and all 10 MCP tools including `vf_flow_image`):
+MCP client snippet (`Claude Code`, `OpenAI Codex`, `Cursor`, `Antigravity` — see [docs/MULTI_AGENT_AND_COMFYUI.md](https://github.com/koala-penguin/VideoFactory/blob/main/docs/MULTI_AGENT_AND_COMFYUI.md) for full setup and all 14 MCP tools including `vf_flow_image`):
 
 ```json
 {

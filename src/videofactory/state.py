@@ -32,6 +32,18 @@ class StepState(str, Enum):
     FAILED = "FAILED"
 
 
+class RunState(str, Enum):
+    """State of one background run (`vf_run_start`)."""
+
+    STARTING = "STARTING"
+    RUNNING = "RUNNING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+
+
+ACTIVE_RUN_STATES: tuple[str, ...] = (RunState.STARTING.value, RunState.RUNNING.value)
+
+
 INFLIGHT_STATES: frozenset[str] = frozenset(
     {
         StepState.SUBMIT_INTENT.value,
@@ -143,6 +155,21 @@ class StateStore:
                     disabled INTEGER NOT NULL DEFAULT 0,
                     reason TEXT,
                     tripped_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS runs (
+                    run_id TEXT PRIMARY KEY,
+                    project TEXT NOT NULL,
+                    manifest_path TEXT NOT NULL,
+                    allow_credits INTEGER NOT NULL DEFAULT 0,
+                    pid INTEGER,
+                    state TEXT NOT NULL,
+                    total_steps INTEGER NOT NULL,
+                    current_step TEXT,
+                    outputs_json TEXT NOT NULL DEFAULT '{}',
+                    error TEXT,
+                    started_at TEXT NOT NULL,
+                    finished_at TEXT
                 );
                 """
             )
@@ -332,6 +359,88 @@ class StateStore:
                 self.transition_state(step["step_id"], StepState.UNKNOWN_SUBMIT)
                 recovered.append(step["step_id"])
         return recovered
+
+    # --- Background Runs ---
+    @staticmethod
+    def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["allow_credits"] = bool(d["allow_credits"])
+        d["outputs"] = json.loads(d.pop("outputs_json"))
+        return d
+
+    def create_run(
+        self, *, project: str, manifest_path: str, total_steps: int, allow_credits: bool = False
+    ) -> str:
+        run_id = uuid.uuid4().hex[:12]
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO runs (run_id, project, manifest_path, allow_credits, state, total_steps, started_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    run_id,
+                    project,
+                    manifest_path,
+                    int(allow_credits),
+                    RunState.STARTING.value,
+                    total_steps,
+                    utc_now_iso(),
+                ),
+            )
+            self._conn.commit()
+        return run_id
+
+    def get_run(self, run_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            return self._row_to_run(row) if row else None
+
+    def list_runs(self, limit: int = 10) -> list[dict[str, Any]]:
+        """Newest first."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM runs ORDER BY started_at DESC, rowid DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [self._row_to_run(r) for r in rows]
+
+    def update_run(
+        self,
+        run_id: str,
+        *,
+        state: RunState | None = None,
+        pid: int | None = None,
+        current_step: str | None = None,
+        outputs: dict[str, list[str]] | None = None,
+        error: str | None = None,
+    ) -> bool:
+        """Update a run that is still active; False when it already finished (or doesn't exist).
+
+        Omitted fields keep their value, except that a run that ends DONE has no current step.
+        """
+        finished = state is not None and state.value not in ACTIVE_RUN_STATES
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                UPDATE runs
+                SET state = COALESCE(?, state), pid = COALESCE(?, pid),
+                    current_step = CASE WHEN ? THEN NULL ELSE COALESCE(?, current_step) END,
+                    outputs_json = COALESCE(?, outputs_json), error = COALESCE(?, error),
+                    finished_at = COALESCE(?, finished_at)
+                WHERE run_id = ? AND state IN (?, ?)
+                """,
+                (
+                    state.value if state else None,
+                    pid,
+                    state == RunState.DONE,
+                    current_step,
+                    json.dumps(outputs) if outputs is not None else None,
+                    error,
+                    utc_now_iso() if finished else None,
+                    run_id,
+                    *ACTIVE_RUN_STATES,
+                ),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
 
     # --- Budget Ledger ---
     def get_budget_usage(

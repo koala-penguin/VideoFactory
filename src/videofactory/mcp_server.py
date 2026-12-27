@@ -12,6 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import __version__
+from .background import list_background_runs, read_background_run, start_background_run
 from .browser_guard import profile_dir
 from .comfy_image import run_comfy_image
 from .flow_image import run_flow_image
@@ -212,6 +213,39 @@ def create_mcp_server(workspace_root: Path | None = None) -> MCPServer:
                 manifest = load_manifest(Path(manifest_path))
                 outputs = orch.run(manifest)
                 return json.dumps({k: [str(p) for p in v] for k, v in outputs.items()}, indent=2)
+
+        return await _run_tool(_sync)
+
+    @server.tool()
+    async def vf_run_start(manifest_path: str, allow_credits: bool = False) -> str:
+        """Start a project.yaml pipeline in the background and return its run_id right away.
+
+        Use this for long renders and follow them with vf_run_status; the run goes on when this MCP
+        client closes. If a step can spend credits, the run is refused and the steps are named: ask
+        the user, and pass allow_credits=True only after they agree to spend credits on this run.
+        """
+
+        def _sync() -> str:
+            with StateStore(root / "state.sqlite") as state:
+                orch = build_orchestrator(root, state)
+                return json.dumps(
+                    start_background_run(orch, Path(manifest_path), allow_credits=allow_credits), indent=2
+                )
+
+        return await _run_tool(_sync)
+
+    @server.tool()
+    async def vf_run_status(run_id: str | None = None) -> str:
+        """Progress of a vf_run_start run: state, finished/total steps, current step, error, output files.
+
+        Without run_id, lists the 10 newest background runs.
+        """
+
+        def _sync() -> str:
+            with StateStore(root / "state.sqlite") as state:
+                if run_id is None:
+                    return json.dumps({"runs": list_background_runs(root, state)}, indent=2)
+                return json.dumps(read_background_run(root, state, run_id), indent=2)
 
         return await _run_tool(_sync)
 

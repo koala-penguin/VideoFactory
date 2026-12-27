@@ -66,6 +66,15 @@ FALLBACK_ELIGIBLE_ERRORS: frozenset[ErrorClass] = frozenset(
 )
 
 
+# Called before each step with its name and the outputs of the steps finished so far.
+ProgressCallback = Callable[[str, dict[str, list[Path]]], None]
+
+
+def project_run_lock(root: Path, project: str) -> ProfileLock:
+    """The lock that keeps one project from running twice in the same workspace."""
+    return ProfileLock(Path(root) / ".locks" / f"run_{project}")
+
+
 def _safe_is_file(val: str) -> bool:
     """Safely check if a string is an existing file without hitting WinError 206 on long text."""
     if not val or "\n" in val or "\r" in val or len(val) > 4096:
@@ -348,19 +357,24 @@ class Orchestrator:
             )
         return err
 
-    def run(self, manifest: ProjectManifest) -> dict[str, list[Path]]:
+    def run(
+        self, manifest: ProjectManifest, *, on_progress: ProgressCallback | None = None
+    ) -> dict[str, list[Path]]:
         validate_character_profile_rule(manifest)
-        run_lock = ProfileLock(self.root / ".locks" / f"run_{manifest.name}")
-        with run_lock:
-            return self._run_locked(manifest)
+        with project_run_lock(self.root, manifest.name):
+            return self._run_locked(manifest, on_progress)
 
-    def _run_locked(self, manifest: ProjectManifest) -> dict[str, list[Path]]:
+    def _run_locked(
+        self, manifest: ProjectManifest, on_progress: ProgressCallback | None = None
+    ) -> dict[str, list[Path]]:
         self.state_store.recover_inflight_to_unknown(manifest.name)
         ordered = topo_sort_steps(manifest.steps)
         step_outputs: dict[str, list[Path]] = {}
         mode = manifest.effective_routing_mode
 
         for step in ordered:
+            if on_progress is not None:
+                on_progress(step.name, step_outputs)
             chain = resolve_step_chain(step, self.registry, routing_mode=mode)
             resolved_inputs, input_hashes, _ = self._resolve_inputs(
                 step.inputs, step_outputs, allow_unresolved=False
