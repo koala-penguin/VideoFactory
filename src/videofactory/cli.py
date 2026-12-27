@@ -745,6 +745,10 @@ def schema_cmd(out_file: Path | None) -> None:
 def validate_cmd(manifests: tuple[Path, ...], as_json: bool) -> None:
     """Check MANIFESTS (fields, step types, models, routing, dependencies) without running anything.
 
+    Params that a built-in local step (video.subtitle, video.assemble, video.synthetic,
+    image.synthetic) never reads are named too, with the closest known name, so a typo such as
+    `rewarp` isn't ignored at run time.
+
     Reports every problem in each file and exits with status 1 if any file has one, so it can
     guard a CI job. Nothing is written to the workspace.
     """
