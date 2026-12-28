@@ -747,7 +747,8 @@ def validate_cmd(manifests: tuple[Path, ...], as_json: bool) -> None:
 
     Params that a built-in local step (video.subtitle, video.assemble, video.synthetic,
     image.synthetic) never reads are named too, with the closest known name, so a typo such as
-    `rewarp` isn't ignored at run time.
+    `rewarp` isn't ignored at run time, and a video.subtitle step's param values (types, modes,
+    languages) are checked the same way the step checks them.
 
     Reports every problem in each file and exits with status 1 if any file has one, so it can
     guard a CI job. Nothing is written to the workspace.
