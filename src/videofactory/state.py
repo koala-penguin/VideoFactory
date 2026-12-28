@@ -161,6 +161,7 @@ class StateStore:
                     run_id TEXT PRIMARY KEY,
                     project TEXT NOT NULL,
                     manifest_path TEXT NOT NULL,
+                    manifest_sha256 TEXT,
                     allow_credits INTEGER NOT NULL DEFAULT 0,
                     pid INTEGER,
                     state TEXT NOT NULL,
@@ -173,6 +174,9 @@ class StateStore:
                 );
                 """
             )
+            run_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(runs)").fetchall()}
+            if "manifest_sha256" not in run_cols:
+                self._conn.execute("ALTER TABLE runs ADD COLUMN manifest_sha256 TEXT")
             self._conn.commit()
 
     def close(self) -> None:
@@ -369,17 +373,24 @@ class StateStore:
         return d
 
     def create_run(
-        self, *, project: str, manifest_path: str, total_steps: int, allow_credits: bool = False
+        self,
+        *,
+        project: str,
+        manifest_path: str,
+        total_steps: int,
+        allow_credits: bool = False,
+        manifest_sha256: str | None = None,
     ) -> str:
         run_id = uuid.uuid4().hex[:12]
         with self._lock:
             self._conn.execute(
-                "INSERT INTO runs (run_id, project, manifest_path, allow_credits, state, total_steps, started_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO runs (run_id, project, manifest_path, manifest_sha256, allow_credits, state, total_steps, started_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run_id,
                     project,
                     manifest_path,
+                    manifest_sha256,
                     int(allow_credits),
                     RunState.STARTING.value,
                     total_steps,

@@ -7,6 +7,7 @@ a run whose process was killed can be told apart from a slow one on every OS, wi
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -70,6 +71,7 @@ def start_background_run(
     """Validate the manifest, launch it in its own process and return the run's status."""
     root, state = orch.root, orch.state_store
     manifest_path = Path(manifest_path).resolve()
+    manifest_sha256 = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     manifest = load_manifest(manifest_path)
     _require_credit_permission(orch, manifest, allow_credits=allow_credits)
     # Refuse early with a clear message; the new process takes this lock itself when it runs.
@@ -82,6 +84,7 @@ def start_background_run(
     run_id = state.create_run(
         project=manifest.name,
         manifest_path=str(manifest_path),
+        manifest_sha256=manifest_sha256,
         total_steps=len(manifest.steps),
         allow_credits=allow_credits,
     )
@@ -187,13 +190,16 @@ def _spawn_with_wmi(cmd: list[str]) -> bool:
         import win32com.client
     except ImportError:
         return False
-    pythoncom.CoInitialize()
+    initialized = False
     try:
+        pythoncom.CoInitialize()
+        initialized = True
         return _wmi_create_process(win32com.client.GetObject, subprocess.list2cmdline(cmd))
-    except pythoncom.com_error:
+    except Exception:
         return False
     finally:
-        pythoncom.CoUninitialize()
+        if initialized:
+            pythoncom.CoUninitialize()
 
 
 def _wmi_create_process(get_object: Any, command_line: str) -> bool:
@@ -238,7 +244,14 @@ def run_in_this_process(root: Path, run_id: str) -> None:
             manifest = load_manifest(Path(run["manifest_path"]))
             # Again, because the file may have changed since vf_run_start checked it.
             _require_credit_permission(orch, manifest, allow_credits=run["allow_credits"])
-            outputs = orch.run(manifest, on_progress=_progress)
+            expected_sha = run.get("manifest_sha256")
+            if expected_sha:
+                actual_sha = hashlib.sha256(Path(run["manifest_path"]).read_bytes()).hexdigest()
+                if actual_sha != expected_sha:
+                    raise ValueError(
+                        "Manifest changed after vf_run_start; refusing to run. Start the run again."
+                    )
+            outputs = orch.run(manifest, on_progress=_progress, allow_credits=run["allow_credits"])
         except BaseException as exc:
             state.update_run(run_id, state=RunState.FAILED, error=f"{type(exc).__name__}: {exc}")
             raise

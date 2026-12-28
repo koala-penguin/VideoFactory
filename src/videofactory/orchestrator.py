@@ -357,14 +357,22 @@ class Orchestrator:
         return err
 
     def run(
-        self, manifest: ProjectManifest, *, on_progress: ProgressCallback | None = None
+        self,
+        manifest: ProjectManifest,
+        *,
+        on_progress: ProgressCallback | None = None,
+        allow_credits: bool = True,
     ) -> dict[str, list[Path]]:
         validate_character_profile_rule(manifest)
         with project_run_lock(self.root, manifest.name):
-            return self._run_locked(manifest, on_progress)
+            return self._run_locked(manifest, on_progress, allow_credits=allow_credits)
 
     def _run_locked(
-        self, manifest: ProjectManifest, on_progress: ProgressCallback | None = None
+        self,
+        manifest: ProjectManifest,
+        on_progress: ProgressCallback | None = None,
+        *,
+        allow_credits: bool = True,
     ) -> dict[str, list[Path]]:
         self.state_store.recover_inflight_to_unknown(manifest.name)
         ordered = topo_sort_steps(manifest.steps)
@@ -440,6 +448,13 @@ class Orchestrator:
                     continue
 
                 cost_class = step.cost_class or spec.cost_class
+                if not allow_credits and "metered" in (spec.cost_class, cost_class):
+                    raise ProviderError(
+                        f"Step '{step.name}' needs metered model '{spec.id}', "
+                        "but this run has no credit permission (allow_credits=False).",
+                        error_class=ErrorClass.PRE_SUBMIT,
+                        charged="no",
+                    )
                 metered = cost_class == "metered"
                 est_credits = (
                     float(step.params.get("estimated_credits", step.params.get("max_credits", 25.0)))

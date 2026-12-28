@@ -25,6 +25,7 @@ from videofactory.background import (
 from videofactory.manifest import load_manifest
 from videofactory.mcp_server import build_orchestrator, create_mcp_server
 from videofactory.orchestrator import project_run_lock
+from videofactory.providers.base import ErrorClass, ProviderError
 from videofactory.state import RunState, StateStore, StepState
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -294,3 +295,68 @@ def test_docs_list_every_mcp_tool(tmp_path: Path) -> None:
     assert set(re.findall(r"^\| `(vf_\w+)` \|", guide, re.M)) == tools
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert f"all {len(tools)} MCP tools" in readme
+
+
+def test_mid_run_cache_invalidation_cannot_spend_credits(
+    tmp_path: Path, state: StateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    img = _write(tmp_path / "k1.png", "v1")
+    manifest_file = _write(
+        tmp_path / "m.yaml",
+        f"name: m\nsteps:\n"
+        f"  - {{name: card, type: image.synthetic}}\n"
+        f"  - {{name: clip, type: video.generate, model: 'flow:veo-lite', allow_fallback: false, "
+        f"inputs: {{image: {img.as_posix()}}}, prompt: quiet sea}}\n",
+    )
+    manifest = load_manifest(manifest_file)
+    orch = build_orchestrator(tmp_path, state)
+    clip_plan = [s for s in orch.plan(manifest) if s.name == "clip"][0]
+    state.upsert_step(
+        step_id=clip_plan.step_id,
+        project="m",
+        name="clip",
+        step_type="video.generate",
+        backend=clip_plan.backend,
+        model_id=clip_plan.model_id,
+        cost_class="metered",
+    )
+    cached_mp4 = _write(tmp_path / "cached.mp4", "x")
+    state.transition_state(clip_plan.step_id, StepState.DONE, output_paths=[str(cached_mp4)])
+    assert credit_steps(orch, manifest) == []
+
+    submitted: list[str] = []
+    orig_get_provider = orch._get_provider
+
+    def spy_get_provider(backend: str, account: str):
+        submitted.append(backend)
+        return orig_get_provider(backend, account)
+
+    monkeypatch.setattr(orch, "_get_provider", spy_get_provider)
+
+    def mutate_on_card(step_name: str, _outputs: dict[str, list[Path]]) -> None:
+        if step_name == "card":
+            img.write_text("v2", encoding="utf-8")
+
+    with pytest.raises(ProviderError) as exc_info:
+        orch.run(manifest, on_progress=mutate_on_card, allow_credits=False)
+    assert exc_info.value.error_class == ErrorClass.PRE_SUBMIT
+    assert exc_info.value.charged == "no"
+    assert submitted == []
+    assert not state.list_budgets()
+
+
+def test_manifest_change_under_allow_credits_is_refused(
+    tmp_path: Path, state: StateStore, no_launch: list
+) -> None:
+    manifest = _write(tmp_path / "paid.yaml", CREDIT_MANIFEST)
+    run_id = start_background_run(build_orchestrator(tmp_path, state), manifest, allow_credits=True)["run_id"]
+    _write(
+        manifest,
+        "name: paid\nsteps:\n"
+        "  - {name: clip1, type: video.generate, prompt: a quiet harbour at dawn}\n"
+        "  - {name: clip2, type: video.generate, prompt: another paid shot}\n",
+    )
+    with pytest.raises(ValueError, match="Manifest changed"):
+        run_in_this_process(tmp_path, run_id)
+    assert read_background_run(tmp_path, state, run_id)["state"] == "FAILED"
+    assert not state.list_steps() and not state.list_budgets()
