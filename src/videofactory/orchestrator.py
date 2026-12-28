@@ -25,6 +25,8 @@ from .providers.local_media import (
     assemble_video,
     generate_synthetic_image,
     generate_synthetic_video,
+    synthetic_image_kwargs,
+    synthetic_video_kwargs,
     verify_media,
 )
 from .state import INFLIGHT_STATES, AssetStore, StateStore, StepState, compute_step_id
@@ -882,29 +884,11 @@ class Orchestrator:
             return [out]
         if step.step_type == "video.synthetic":
             out = out_dir / f"{step.step_id}_{step.name}.mp4"
-            p = step.params
-            generate_synthetic_video(
-                out,
-                pattern=str(p.get("pattern", "testsrc2")),
-                duration=p.get("duration", 3.0),
-                width=p.get("width", 1280),
-                height=p.get("height", 720),
-                fps=p.get("fps", 30),
-                tone_hz=p.get("tone_hz", 440.0),
-                color=str(p.get("color", "black")),
-            )
+            generate_synthetic_video(out, **synthetic_video_kwargs(step.params))
             return [out]
         if step.step_type == "image.synthetic":
             out = out_dir / f"{step.step_id}_{step.name}.png"
-            p = step.params
-            generate_synthetic_image(
-                out,
-                width=p.get("width", 1280),
-                height=p.get("height", 720),
-                color_a=str(p.get("color_a", "#1B2A4A")),
-                color_b=str(p.get("color_b", "#F2A65A")),
-                direction=str(p.get("direction", "horizontal")),
-            )
+            generate_synthetic_image(out, **synthetic_image_kwargs(step.params))
             return [out]
         if step.step_type == "video.subtitle":
             return self._run_subtitle_step(step, out_dir)

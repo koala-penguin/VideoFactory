@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -125,51 +126,92 @@ SYNTHETIC_VIDEO_PATTERNS: frozenset[str] = frozenset(
 _COLOR_RE = re.compile(r"^(?:#[0-9A-Fa-f]{6}|[A-Za-z]{3,20})$")
 
 
-def _synthetic_int(value: Any, name: str, lo: int, hi: int) -> int:
+def _int_problem(value: Any, name: str, lo: int, hi: int) -> str | None:
     try:
         num = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ProviderError(
-            f"Synthetic media param '{name}' must be an integer, got {value!r}",
-            error_class=ErrorClass.PRE_SUBMIT,
-            charged="no",
-        ) from exc
-    if not lo <= num <= hi:
-        raise ProviderError(
-            f"Synthetic media param '{name}'={num} is outside [{lo}, {hi}]",
-            error_class=ErrorClass.PRE_SUBMIT,
-            charged="no",
-        )
-    return num
+    except (TypeError, ValueError):
+        return f"Synthetic media param '{name}' must be an integer, got {value!r}"
+    return None if lo <= num <= hi else f"Synthetic media param '{name}'={num} is outside [{lo}, {hi}]"
 
 
-def _synthetic_float(value: Any, name: str, lo: float, hi: float) -> float:
+def _float_problem(value: Any, name: str, lo: float, hi: float) -> str | None:
     try:
         num = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ProviderError(
-            f"Synthetic media param '{name}' must be a number, got {value!r}",
-            error_class=ErrorClass.PRE_SUBMIT,
-            charged="no",
-        ) from exc
-    if not lo <= num <= hi:
-        raise ProviderError(
-            f"Synthetic media param '{name}'={num} is outside [{lo}, {hi}]",
-            error_class=ErrorClass.PRE_SUBMIT,
-            charged="no",
-        )
-    return num
+    except (TypeError, ValueError):
+        return f"Synthetic media param '{name}' must be a number, got {value!r}"
+    return None if lo <= num <= hi else f"Synthetic media param '{name}'={num} is outside [{lo}, {hi}]"
 
 
-def _synthetic_color(value: Any, name: str) -> str:
-    text = str(value).strip()
-    if not _COLOR_RE.match(text):
-        raise ProviderError(
-            f"Synthetic media param '{name}'={value!r} must be a color name or #RRGGBB",
-            error_class=ErrorClass.PRE_SUBMIT,
-            charged="no",
-        )
-    return text
+def _color_problem(value: Any, name: str) -> str | None:
+    if _COLOR_RE.match(str(value).strip()):
+        return None
+    return f"Synthetic media param '{name}'={value!r} must be a color name or #RRGGBB"
+
+
+def _pre_submit(problems: list[str]) -> None:
+    if problems:
+        raise ProviderError(problems[0], error_class=ErrorClass.PRE_SUBMIT, charged="no")
+
+
+def synthetic_video_kwargs(params: Mapping[str, Any]) -> dict[str, Any]:
+    """A ``video.synthetic`` step's params with their defaults, as :func:`generate_synthetic_video` takes them."""
+    return {
+        "pattern": str(params.get("pattern", "testsrc2")),
+        "duration": params.get("duration", 3.0),
+        "width": params.get("width", 1280),
+        "height": params.get("height", 720),
+        "fps": params.get("fps", 30),
+        "tone_hz": params.get("tone_hz", 440.0),
+        "color": str(params.get("color", "black")),
+    }
+
+
+def synthetic_image_kwargs(params: Mapping[str, Any]) -> dict[str, Any]:
+    """An ``image.synthetic`` step's params with their defaults, as :func:`generate_synthetic_image` takes them."""
+    return {
+        "width": params.get("width", 1280),
+        "height": params.get("height", 720),
+        "color_a": str(params.get("color_a", "#1B2A4A")),
+        "color_b": str(params.get("color_b", "#F2A65A")),
+        "direction": str(params.get("direction", "horizontal")),
+    }
+
+
+def synthetic_video_problems(
+    *, pattern: str, duration: Any, width: Any, height: Any, fps: Any, tone_hz: Any, color: str,
+) -> list[str]:
+    """Every problem :func:`generate_synthetic_video` would refuse, in the order it checks them."""
+    problems = []
+    if pattern not in SYNTHETIC_VIDEO_PATTERNS:
+        problems.append(f"Unknown synthetic video pattern '{pattern}' (allowed: {sorted(SYNTHETIC_VIDEO_PATTERNS)})")
+    sizes = [_float_problem(duration, "duration", 0.5, 60.0), _int_problem(width, "width", 64, 3840),
+             _int_problem(height, "height", 64, 2160), _int_problem(fps, "fps", 1, 60),
+             _float_problem(tone_hz, "tone_hz", 0.0, 20000.0)]
+    problems += [p for p in sizes if p]
+    if sizes[1] is None and sizes[2] is None and (int(width) % 2 or int(height) % 2):
+        problems.append(f"Synthetic video size {int(width)}x{int(height)} must use even dimensions for yuv420p")
+    if pattern == "color" and (bad := _color_problem(color, "color")):
+        problems.append(bad)
+    return problems
+
+
+def synthetic_image_problems(*, width: Any, height: Any, color_a: str, color_b: str, direction: str) -> list[str]:
+    """Every problem :func:`generate_synthetic_image` would refuse, in the order it checks them."""
+    from PIL import ImageColor
+
+    problems = [p for p in (_int_problem(width, "width", 16, 7680), _int_problem(height, "height", 16, 4320)) if p]
+    if direction not in ("horizontal", "vertical"):
+        problems.append(f"Synthetic image direction must be 'horizontal' or 'vertical', got {direction!r}")
+    for value, name in ((color_a, "color_a"), (color_b, "color_b")):
+        bad = _color_problem(value, name)
+        if bad is None:
+            try:
+                ImageColor.getrgb(str(value).strip())
+            except ValueError as exc:
+                bad = str(exc)
+        if bad:
+            problems.append(bad)
+    return problems
 
 
 def generate_synthetic_video(
@@ -188,26 +230,12 @@ def generate_synthetic_video(
     Used by the no-login offline demo (`examples/hello_offline.yaml`): every value is
     validated against an allowlist before it reaches the lavfi graph.
     """
-    if pattern not in SYNTHETIC_VIDEO_PATTERNS:
-        raise ProviderError(
-            f"Unknown synthetic video pattern '{pattern}' (allowed: {sorted(SYNTHETIC_VIDEO_PATTERNS)})",
-            error_class=ErrorClass.PRE_SUBMIT,
-            charged="no",
-        )
-    dur = _synthetic_float(duration, "duration", 0.5, 60.0)
-    w = _synthetic_int(width, "width", 64, 3840)
-    h = _synthetic_int(height, "height", 64, 2160)
-    rate = _synthetic_int(fps, "fps", 1, 60)
-    tone = _synthetic_float(tone_hz, "tone_hz", 0.0, 20000.0)
-    if w % 2 or h % 2:
-        raise ProviderError(
-            f"Synthetic video size {w}x{h} must use even dimensions for yuv420p",
-            error_class=ErrorClass.PRE_SUBMIT,
-            charged="no",
-        )
+    _pre_submit(synthetic_video_problems(pattern=pattern, duration=duration, width=width, height=height, fps=fps,
+                                         tone_hz=tone_hz, color=color))
+    dur, w, h, rate, tone = float(duration), int(width), int(height), int(fps), float(tone_hz)
 
     if pattern == "color":
-        src = f"color=c={_synthetic_color(color, 'color')}:s={w}x{h}:r={rate}:d={dur:.3f}"
+        src = f"color=c={str(color).strip()}:s={w}x{h}:r={rate}:d={dur:.3f}"
     else:
         src = f"{pattern}=s={w}x{h}:r={rate}:d={dur:.3f}"
     if tone > 0:
@@ -270,19 +298,11 @@ def generate_synthetic_image(
     """Render a text-free two-color gradient card with Pillow (no FFmpeg, no network)."""
     from PIL import ImageColor
 
-    w = _synthetic_int(width, "width", 16, 7680)
-    h = _synthetic_int(height, "height", 16, 4320)
-    if direction not in ("horizontal", "vertical"):
-        raise ProviderError(
-            f"Synthetic image direction must be 'horizontal' or 'vertical', got {direction!r}",
-            error_class=ErrorClass.PRE_SUBMIT,
-            charged="no",
-        )
-    try:
-        start = ImageColor.getrgb(_synthetic_color(color_a, "color_a"))[:3]
-        end = ImageColor.getrgb(_synthetic_color(color_b, "color_b"))[:3]
-    except ValueError as exc:
-        raise ProviderError(str(exc), error_class=ErrorClass.PRE_SUBMIT, charged="no") from exc
+    _pre_submit(synthetic_image_problems(width=width, height=height, color_a=color_a, color_b=color_b,
+                                         direction=direction))
+    w, h = int(width), int(height)
+    start = ImageColor.getrgb(str(color_a).strip())[:3]
+    end = ImageColor.getrgb(str(color_b).strip())[:3]
 
     steps = w if direction == "horizontal" else h
     strip = Image.new("RGB", (steps, 1) if direction == "horizontal" else (1, steps))
