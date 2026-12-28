@@ -671,6 +671,8 @@ class FlowProvider:
                     "json",
                     *profile_args,
                 ]
+                if step.inputs.get("end_image"):
+                    args.extend(["--end-frame", str(step.inputs["end_image"])])
             elif step.inputs.get("refs"):
                 args = [
                     "video",

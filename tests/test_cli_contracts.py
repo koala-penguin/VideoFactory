@@ -534,3 +534,47 @@ def test_flow_model_quota_reached_classified_as_quota_with_reset_and_hint(
         lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="err"),
     )
     assert prov.image_usage() == {"windows": []}
+
+
+def test_flow_video_i2v_passes_end_frame(monkeypatch, tmp_path: Path) -> None:
+    seen_cmds: list[list[str]] = []
+    start_img = tmp_path / "start.jpg"
+    end_img = tmp_path / "end.jpg"
+    start_img.write_bytes(b"start")
+    end_img.write_bytes(b"end")
+    out_vid = tmp_path / "flow" / "s_i2v_cut44.mp4"
+    out_vid.parent.mkdir(parents=True, exist_ok=True)
+    out_vid.write_bytes(b"mp4")
+
+    def _fake_run(cmd, **_kwargs):
+        seen_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(
+            cmd,
+            0,
+            stdout=json.dumps({"media_id": "m-end-1", "saved_path": str(out_vid)}),
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    fake_gflow = tmp_path / "gflow"
+    fake_gflow.write_text("stub", encoding="utf-8")
+    prov = FlowProvider(gflow_exe=str(fake_gflow), work_dir=tmp_path)
+
+    step = StepSpec(
+        step_id="s_i2v",
+        name="cut44",
+        step_type="video.generate",
+        backend="flow",
+        model_id="flow:omni-1.2",
+        inputs={"image": str(start_img), "end_image": str(end_img)},
+        prompt="shed cloak and cut beard",
+        params={"aspect": "16:9"},
+    )
+    ref = prov.submit(step)
+    assert ref.ref_id == "s_i2v"
+    assert ref.metadata.get("response", {}).get("media_id") == "m-end-1"
+    assert len(seen_cmds) == 1
+    cmd = seen_cmds[0]
+    assert cmd[1:3] == ["video", "i2v"]
+    assert cmd[cmd.index("--initial-frame") + 1] == str(start_img)
+    assert cmd[cmd.index("--end-frame") + 1] == str(end_img)
