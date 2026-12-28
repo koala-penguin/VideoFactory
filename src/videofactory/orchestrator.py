@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import random
 import threading
 import time
@@ -903,6 +902,7 @@ class Orchestrator:
         overlap or break a limit.
         """
         from .subtitle_burn import BurnError, burn_subtitles, iso639_2, mux_subtitles
+        from .subtitle_params import subtitle_param_problems
         from .subtitles import (
             SHEET_SUFFIXES,
             SubtitleError,
@@ -926,17 +926,10 @@ class Orchestrator:
         video = step.inputs.get("video")
         if not isinstance(video, str) or not video:
             raise _bad("inputs.video must name a video file or step output")
+        problems = subtitle_param_problems(p, step.inputs)
+        if problems:
+            raise _bad(problems[0])
         timing_keys = ("cps", "min_duration", "max_duration", "gap", "max_width", "max_lines")
-        for key in ("start", "title_duration", "cps", "min_duration", "max_duration", "gap"):
-            val = p.get(key)
-            if val is not None and (
-                isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val)
-            ):
-                raise _bad(f"params.{key} must be a number of seconds" if key != "cps" else "params.cps must be a number")
-        for key in ("max_width", "max_lines"):
-            val = p.get(key)
-            if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
-                raise _bad(f"params.{key} must be a whole number")
 
         def _load(subs_key: str, script_key: str, label: str, *, required: bool) -> list[Any] | None:
             subs_in = step.inputs.get(subs_key)
@@ -947,8 +940,6 @@ class Orchestrator:
                 raise _bad(f"give exactly one of inputs.{subs_key} or params.{script_key}")
             try:
                 if script is not None:
-                    if not isinstance(script, str):
-                        raise _bad(f"params.{script_key} must be text")
                     timing = {k: p[k] for k in timing_keys if k in p}
                     return parse_script(
                         script,
@@ -961,8 +952,6 @@ class Orchestrator:
                     timing = {k: p[k] for k in timing_keys if k in p}
                     column_key = "sheet_column" if subs_key == "subtitles" else "sheet_column_top"
                     column = p.get(column_key, "text")
-                    if not isinstance(column, str):
-                        raise _bad(f"params.{column_key} must be a column name, e.g. translation")
                     return parse_sheet(
                         Path(subs_in).read_text(encoding="utf-8-sig"),
                         SHEET_SUFFIXES[suffix],
@@ -990,10 +979,6 @@ class Orchestrator:
         if rewrap is not False and rewrap is not None:
             if rewrap is True:
                 rewrap = {}
-            if not isinstance(rewrap, dict) or set(rewrap) - {"max_width", "max_lines"} or any(
-                isinstance(v, bool) or not isinstance(v, int) for v in rewrap.values()
-            ):
-                raise _bad("params.rewrap must be true or a mapping of max_width and max_lines (whole numbers)")
             try:
                 primary = rewrap_cues(primary, **rewrap)
                 top = None if top is None else rewrap_cues(top, **rewrap)
@@ -1004,8 +989,6 @@ class Orchestrator:
         if fix is not False and fix is not None:
             if fix is True:
                 fix = {}
-            if not isinstance(fix, dict) or set(fix) - {"gap", "min_duration", "max_cps", "min_gap"}:
-                raise _bad("params.fix must be true or a mapping of gap, min_duration, max_cps and min_gap")
             limits = {k: (v if k == "gap" or v != 0 else None) for k, v in fix.items()}
             try:
                 primary = fix_cues(primary, **limits)[0]
@@ -1016,27 +999,14 @@ class Orchestrator:
         if top is not None:
             cues = merge_dual(primary, top)
         mode = p.get("mode", "burn")
-        if mode not in ("burn", "soft"):
-            raise _bad("params.mode must be 'burn' or 'soft'")
+        # Shapes and languages were checked by subtitle_param_problems above.
         langs: list[str] = []
         if mode == "soft":
-            wanted = [("lang", True), ("lang_top", top is not None)]
-            for key, needed in wanted:
-                if not needed:
-                    continue
-                value = p.get(key)
-                if not isinstance(value, str):
-                    raise _bad(f"params.{key} is needed for soft subtitles (e.g. ko, en, jpn)")
-                try:
-                    langs.append(iso639_2(value))
-                except BurnError as exc:
-                    raise _bad(f"params.{key}: {exc}") from exc
+            langs = [iso639_2(p["lang"])] + ([iso639_2(p["lang_top"])] if top is not None else [])
         lint = p.get("lint", False)
         if lint is not False and lint is not None:
             if lint is True:
                 lint = {}
-            if not isinstance(lint, dict):
-                raise _bad("params.lint must be true or a mapping of limits")
             # Lint each language on its own, so cue numbers match that language's script or file.
             tracks = [(primary, None)] if top is None else [
                 (primary, p.get("lang") if isinstance(p.get("lang"), str) else "bottom"),
@@ -1054,11 +1024,6 @@ class Orchestrator:
                 raise _bad(f"subtitles fail the lint check: {shown}")
         font_size = p.get("font_size")
         crf = p.get("crf", 18)
-        for key, val in (("font_size", font_size), ("crf", crf)):
-            if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
-                raise _bad(f"params.{key} must be a whole number")
-        if font_size is not None and font_size <= 0:
-            raise _bad("params.font_size must be positive")
 
         stem = f"{step.step_id}_{step.name}"
         srt = out_dir / f"{stem}.srt"
