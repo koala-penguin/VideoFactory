@@ -53,6 +53,8 @@ The legacy `edge-tts` path is permanently disabled at model registry, CLI, MCP, 
 - **Gemini Web Same-Session Recovery**: `src/videofactory/providers/gemini_web.py` detects transient `"try again"` responses and retries within the existing chat session before resetting or falling back, preserving 24-hour rolling web quotas.
 - **Multi-Agent Sharing**: Antigravity, Claude Code (`CLAUDE.md` -> `@AGENTS.md`), and OpenAI Codex share one `VF_WORKSPACE` (`state.sqlite` WAL + `assets/sha256/` + `profiles/`). See [docs/MULTI_AGENT_AND_COMFYUI.md](MULTI_AGENT_AND_COMFYUI.md).
 
+- **Background Runs (`src/videofactory/background.py`)**: `vf_run_start` records a row in the `runs` table of `state.sqlite` and launches `python -m videofactory.background`, which runs the same `Orchestrator.run()` as `vf run` and writes its progress through the `on_progress` callback. The process leaves the MCP server's process group (POSIX) or job object (Windows, through WMI), because MCP clients kill those on close. It holds its own lock file while it lives, so `vf_run_status` recognizes a killed run without trusting pids. The credit check (`credit_steps`) runs before the launch and again inside the process.
+
 ## 7. Offline Subtitle Engine
 
 Three modules, layered so the pure part never touches FFmpeg:

@@ -110,13 +110,25 @@ Verify with `codex mcp list` (`videofactory` should show `enabled`). Codex autom
 | `vf_doctor` | Environment, login & dependency diagnostics | Fast, 0 credits |
 | `vf_comfy_status` | Local ComfyUI availability & VRAM stats | Fast, 0 credits |
 | `vf_plan` | Preview routing, cache hits, and estimated credits | Fast, 0 credits |
-| `vf_run` | Execute a `project.yaml` manifest | For 5–15 min runs, prefer terminal `vf run` to avoid MCP timeouts |
+| `vf_run` | Execute a `project.yaml` manifest | Answers when the whole run is over; for 5–15 min runs use `vf_run_start` to avoid MCP timeouts |
+| `vf_run_start` | Start a `project.yaml` manifest in the background and get its `run_id` right away | Keeps running when the MCP client closes; needs `allow_credits=True` when a step can spend credits |
+| `vf_run_status` | Progress of a background run: finished/total steps, current step, error, output files | Fast, 0 credits; without `run_id`, lists the 10 newest runs |
 | `vf_status` | Inspect step states, budgets, and circuit breakers | Fast, 0 credits |
 | `vf_flow_image` | Generate a standalone **0-credit Google Flow image or 4-panel character sheet** (`character_profile=True`, multi-ref i2i, `seed` cache control) | Separate pool from Gemini app quota; `allow_fallback=False` by default |
+| `vf_muse_image` | Generate an image or 4-panel character sheet via Meta Muse Web (`muse.ai`) | 0 credits; `allow_fallback=False` by default |
+| `vf_comfy_image` | Generate an image or 4-panel character sheet on local ComfyUI (Qwen-Image 2.1 Turbo) | 0 credits, uses the local GPU heavily |
 | `vf_chatgpt_image` | Generate an image via ChatGPT Web (CHAT-only `ChatGPTGuard`) | 0 API billing |
 | `vf_gemini_web` | Generate image, Veo video, or music via `gemini.google.com` | Shares Gemini Web daily quota |
 | `vf_assemble` | Normalize & stitch clips + audio into 1080p 48 kHz MP4 | Local FFmpeg |
 | `vf_circuit_breaker_status` | View persistent safety circuit breakers | Reset via `vf breaker reset <backend>` |
+
+### Background Runs
+`vf_run_start` checks the manifest, launches the run as its own process and returns a `run_id`; `vf_run_status` follows it (`STARTING`, `RUNNING`, `DONE` or `FAILED`).
+
+- **Credits need a yes every time**: if a step that isn't cached could use a `metered` model, including as a fallback, the start is refused and names the step and its models. The agent asks you, then starts again with `allow_credits=True`. The permission covers that run only, and `daily_budgets` limits still apply on top.
+- **One run per project**: starting a project that is already running (in the background or in a terminal) is refused.
+- **After a crash or restart**: the run shows as `FAILED`. Start the manifest again to resume; finished steps are cached.
+- Each run's log is `outputs/runs/<run_id>.log`. There is no cancel yet.
 
 ### Concurrency & Recovery Rules
 - **Browser Profile Locks**: Do not run web-backed steps (`flow`, `gemini_web`, `chatgpt_web`) from two agents at the exact same time; Chrome profiles only allow one active process per profile.
