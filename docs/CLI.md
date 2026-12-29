@@ -478,6 +478,33 @@ vf subtitle convert [OPTIONS] SOURCE
 | `--font TEXT` | ASS font (pick a CJK font for Korean/Japanese/Chinese).  [default: Arial] |
 | `--help` | Show this message and exit. |
 
+## `vf subtitle diff`
+
+Show which cues changed from OLD to NEW: text, timing, added or removed.
+
+For reviewing an editor's or translator's pass. Cues are lined up by their text, so an inserted
+or deleted cue doesn't make every later cue look changed. Formats can differ (an .srt against
+the .ass it became, or a dialogue sheet). Exits with status 1 when anything changed, like diff.
+
+```text
+~ 12 at 00:01:02,500: text "Hello" -> "Hello there"
+~ 13 at 00:01:05,000: start +0.250s, end +0.250s
++ 14 at 00:01:09,000: "New line"
+- 15 at 00:01:10,000: "Old line" (number in OLD)
+```
+
+```text
+vf subtitle diff [OPTIONS] OLD NEW
+```
+
+| Option | Description |
+| --- | --- |
+| `OLD` |  |
+| `NEW` |  |
+| `--tolerance FLOAT RANGE` | Seconds a start or end may move and still count as the same time.  [default: 0.001; x>=0] |
+| `--json` | Print the changes as JSON. |
+| `--help` | Show this message and exit. |
+
 ## `vf subtitle extract`
 
 Pull a subtitle track out of VIDEO (MKV/MP4) into a subtitle file.

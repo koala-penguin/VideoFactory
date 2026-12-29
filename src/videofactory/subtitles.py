@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import bisect
 import csv
+import difflib
 import io
 import math
 import re
@@ -822,6 +823,76 @@ def merge_dual(primary: Iterable[Cue], secondary: Iterable[Cue]) -> list[Cue]:
     out = list(primary)
     out += [replace(c, style=TOP_STYLE) for c in secondary if c.style != TITLE_STYLE]
     return sorted(out, key=lambda c: (c.start, c.end, c.style))
+
+
+def diff_cues(old: Sequence[Cue], new: Sequence[Cue], *, tolerance: float = 0.001) -> list[dict[str, Any]]:
+    """What changed from ``old`` to ``new``, cue by cue, for reviewing an edit or a translation pass.
+
+    Cues are lined up by their text (in time order, ignoring formatting tags and line breaks), so an
+    inserted or deleted cue doesn't shift the rest. Each entry has ``change`` (``"text"``,
+    ``"time"``, ``"text+time"``, ``"added"`` or ``"removed"``), ``index`` (1-based in ``new``, or in
+    ``old`` for a removed cue), ``start`` and the ``old`` / ``new`` text and times as they apply.
+    Where the text differs, an old cue is paired with the new cue it overlaps most in time; one
+    that overlaps none is listed as removed (or added). Times within ``tolerance`` seconds count as
+    the same.
+    """
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise SubtitleError("tolerance must be a finite number of 0 or more")
+    a = sorted(enumerate(old, start=1), key=lambda p: (p[1].start, p[0]))
+    b = sorted(enumerate(new, start=1), key=lambda p: (p[1].start, p[0]))
+
+    def key(cue: Cue) -> str:
+        return " ".join(visible_text(cue.text).split())
+
+    out: list[dict[str, Any]] = []
+
+    def removed(i: int, cue: Cue) -> None:
+        out.append({"change": "removed", "index": i, "start": cue.start, "old_text": cue.text,
+                    "old_start": cue.start, "old_end": cue.end})
+
+    def added(i: int, cue: Cue) -> None:
+        out.append({"change": "added", "index": i, "start": cue.start, "new_text": cue.text,
+                    "new_start": cue.start, "new_end": cue.end})
+
+    def paired(oi: Cue, ni: int, nc: Cue) -> None:
+        text = oi.text != nc.text
+        timed = abs(oi.start - nc.start) > tolerance or abs(oi.end - nc.end) > tolerance
+        if not (text or timed):
+            return
+        entry: dict[str, Any] = {"change": "text+time" if text and timed else "text" if text else "time",
+                                 "index": ni, "start": nc.start}
+        if text:
+            entry.update(old_text=oi.text, new_text=nc.text)
+        if timed:
+            entry.update(old_start=oi.start, old_end=oi.end, new_start=nc.start, new_end=nc.end)
+        out.append(entry)
+
+    matcher = difflib.SequenceMatcher(a=[key(c) for _, c in a], b=[key(c) for _, c in b], autojunk=False)
+    for op, i1, i2, j1, j2 in matcher.get_opcodes():
+        if op == "equal":
+            for (_, oc), (ni, nc) in zip(a[i1:i2], b[j1:j2]):
+                paired(oc, ni, nc)
+            continue
+        # Changed run: pair each old cue with the new cue it overlaps most in time; a cue that
+        # overlaps none on the other side was removed or added.
+        news = b[j1:j2]
+        used: set[int] = set()
+        lone_old = []
+        for oi, oc in a[i1:i2]:
+            overlaps = [(min(oc.end, nc.end) - max(oc.start, nc.start), -k) for k, (_, nc) in enumerate(news) if k not in used]
+            best = max(overlaps, default=(0.0, 0))
+            if best[0] > 0:
+                used.add(-best[1])
+                paired(oc, *news[-best[1]])
+            else:
+                lone_old.append((oi, oc))
+        lone_new = [n for k, n in enumerate(news) if k not in used]
+        for oi, oc in lone_old:
+            removed(oi, oc)
+        for ni, nc in lone_new:
+            added(ni, nc)
+    out.sort(key=lambda e: (e["start"], e["change"] != "removed"))
+    return out
 
 
 def subtitle_stats(cues: Sequence[Cue]) -> dict[str, object]:
