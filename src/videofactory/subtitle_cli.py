@@ -32,6 +32,7 @@ from .subtitles import (
     SUBTITLE_SUFFIXES,
     SubtitleError,
     cues_to_sheet,
+    diff_cues,
     fix_cues,
     lint_cues,
     merge_dual,
@@ -947,6 +948,55 @@ def _stats_total(stats: list[dict[str, Any]]) -> dict[str, Any]:
         "max_cps": most("max_cps"),
         "widest_line": most("widest_line"),
     }
+
+
+@subtitle.command("diff")
+@click.argument("old", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("new", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--tolerance", default=0.001, show_default=True, type=click.FloatRange(min=0),
+              help="Seconds a start or end may move and still count as the same time.")
+@click.option("--json", "as_json", is_flag=True, help="Print the changes as JSON.")
+def subtitle_diff_cmd(old: Path, new: Path, tolerance: float, as_json: bool) -> None:
+    """Show which cues changed from OLD to NEW: text, timing, added or removed.
+
+    For reviewing an editor's or translator's pass. Cues are lined up by their text, so an inserted
+    or deleted cue doesn't make every later cue look changed. Formats can differ (an .srt against
+    the .ass it became, or a dialogue sheet). Exits with status 1 when anything changed, like diff.
+
+    \b
+    ~ 12 at 00:01:02,500: text "Hello" -> "Hello there"
+    ~ 13 at 00:01:05,000: start +0.250s, end +0.250s
+    + 14 at 00:01:09,000: "New line"
+    - 15 at 00:01:10,000: "Old line" (number in OLD)
+    """
+    changes = diff_cues(_read_or_fail(old), _read_or_fail(new), tolerance=tolerance)
+    if as_json:
+        click.echo(json.dumps({"old": str(old), "new": str(new), "changes": changes}, indent=2, ensure_ascii=False))
+    else:
+        for c in changes:
+            click.echo(_diff_line(c))
+        counts = {k: sum(c["change"] == k or (k == "changed" and c["change"] not in ("added", "removed"))
+                         for c in changes) for k in ("changed", "added", "removed")}
+        click.echo(f"{old} -> {new}: " + (", ".join(f"{v} {k}" for k, v in counts.items()) if changes else "no changes"))
+    if changes:
+        raise SystemExit(1)
+
+
+def _diff_line(c: dict[str, Any]) -> str:
+    def shown(text: str) -> str:
+        return json.dumps(text.replace("\n", " / "), ensure_ascii=False)
+
+    at = f"{c['index']} at {format_srt_time(c['start'])}"
+    if c["change"] == "added":
+        return f"+ {at}: {shown(c['new_text'])}"
+    if c["change"] == "removed":
+        return f"- {at}: {shown(c['old_text'])} (number in OLD)"
+    parts = []
+    if "new_text" in c:
+        parts.append(f"text {shown(c['old_text'])} -> {shown(c['new_text'])}")
+    if "new_start" in c:
+        parts.append(f"start {c['new_start'] - c['old_start']:+.3f}s, end {c['new_end'] - c['old_end']:+.3f}s")
+    return f"~ {at}: " + "; ".join(parts)
 
 
 @subtitle.command("burn")

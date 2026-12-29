@@ -180,6 +180,7 @@ location titles keep their timing.
 ```bash
 vf subtitle merge film.ko.srt film.en.srt            # -> film.ko.dual.srt: Korean bottom, English top
 vf subtitle stats film.ko.dual.srt                    # cues, time span, reading speed, widest line
+vf subtitle diff film.ko.srt film.ko.edited.srt      # which cues an edit changed (text, timing, added, removed)
 ```
 
 In `.srt` the second language starts with the `{\an8}` tag (top-centre in VLC, mpv and libass); in
